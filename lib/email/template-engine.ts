@@ -1,0 +1,372 @@
+import { mergeEmailTheme, type EmailThemeConfig } from "./theme";
+
+export interface EmailTemplateVariables {
+  event_name: string;
+  attendee_name: string;
+  registration_id: string;
+  ticket_id: string;
+  pass_category?: string;
+  event_date?: string;
+  event_time?: string;
+  event_venue?: string;
+  payment_amount?: string;
+  upi_transaction_id?: string;
+  pass_url?: string;
+  feedback_url?: string;
+  certificate_url?: string;
+  rejection_reason?: string;
+  clarification_note?: string;
+}
+
+export const DEFAULT_TICKET_CONFIRMATION_TEMPLATE = {
+  template_key: "TICKET_CONFIRMED" as const,
+  name: "Default Ticket Confirmation",
+  subject: "Your Registration is Confirmed – {{event_name}}",
+  body_text: [
+    "Hello {{attendee_name}},",
+    "",
+    "Your payment has been successfully verified!",
+    "",
+    "Your registration for {{event_name}} is confirmed.",
+    "",
+    "Your digital event ticket is attached to this email.",
+    "",
+    "Registration ID: {{registration_id}}",
+    "",
+    "Ticket ID: {{ticket_id}}",
+    "",
+    "Please carry your digital ticket for entry verification.",
+    "",
+    "Regards,",
+    "AWS Student Builder Group – LJIET",
+  ].join("\n"),
+};
+
+export const DEFAULT_PAYMENT_REJECTED_TEMPLATE = {
+  template_key: "PAYMENT_REJECTED" as const,
+  name: "Default Payment Rejected Notice",
+  subject: "Registration Payment Update – {{event_name}}",
+  body_text: [
+    "Hello {{attendee_name}},",
+    "",
+    "We reviewed your registration ({{registration_id}}) for {{event_name}}, and we could not verify your payment reference ({{upi_transaction_id}}).",
+    "",
+    "Reason: {{rejection_reason}}",
+    "",
+    "If you believe this is an error, please reply to this email with your payment screenshot.",
+    "",
+    "Regards,",
+    "AWS Student Builder Group – LJIET",
+  ].join("\n"),
+};
+
+export const DEFAULT_CLARIFICATION_TEMPLATE = {
+  template_key: "CLARIFICATION_REQUEST" as const,
+  name: "Default Payment Clarification Request",
+  subject: "Action Required: Payment Clarification – {{event_name}}",
+  body_text: [
+    "Hello {{attendee_name}},",
+    "",
+    "We need a quick clarification regarding your payment for {{event_name}} (Registration ID: {{registration_id}}).",
+    "",
+    "Organizer Note: {{clarification_note}}",
+    "",
+    "Please reply to this email with your updated UPI transaction reference or screenshot so we can confirm your ticket.",
+    "",
+    "Regards,",
+    "AWS Student Builder Group – LJIET",
+  ].join("\n"),
+};
+
+export const AVAILABLE_TEMPLATE_VARIABLES = [
+  "{{event_name}}",
+  "{{attendee_name}}",
+  "{{registration_id}}",
+  "{{ticket_id}}",
+  "{{pass_category}}",
+  "{{event_date}}",
+  "{{event_time}}",
+  "{{event_venue}}",
+  "{{payment_amount}}",
+  "{{upi_transaction_id}}",
+  "{{pass_url}}",
+  "{{feedback_url}}",
+  "{{certificate_url}}",
+  "{{rejection_reason}}",
+  "{{clarification_note}}",
+] as const;
+
+export function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function interpolateString(template: string, vars: EmailTemplateVariables, htmlEscape: boolean): string {
+  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
+    const val = (vars as any)[key];
+    const resolved = val === undefined || val === null ? "" : String(val);
+    return htmlEscape ? escapeHtml(resolved) : resolved;
+  });
+}
+
+export function htmlToPlainText(html: string): string {
+  return String(html || "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<\/(p|div|tr|h[1-6]|li|br\s*\/?)>/gi, "\n")
+    .replace(/<td[^>]*>/gi, " ")
+    .replace(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&rarr;/gi, "->")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function sanitizeCssColor(color: string | undefined, fallback: string): string {
+  const v = String(color || "").trim();
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v) ? v : fallback;
+}
+
+export function wrapTransactionalEmailHtml(params: {
+  title: string;
+  eyebrow?: string;
+  heading: string;
+  subheading?: string;
+  badgeText?: string;
+  badgeStyle?: "success" | "info" | "warning" | "danger";
+  bodyHtml: string;
+  theme?: Partial<EmailThemeConfig> | null;
+}): string {
+  const t = mergeEmailTheme(params.theme);
+  const outerBg = sanitizeCssColor(t.outerBackgroundColor, "#F1F5F9");
+  const cardBg = sanitizeCssColor(t.cardBackgroundColor, "#FFFFFF");
+  const cardBorder = sanitizeCssColor(t.cardBorderColor, "#E2E8F0");
+  const headerBg = sanitizeCssColor(t.headerBackgroundColor, "#0F172A");
+  const headerText = sanitizeCssColor(t.headerTextColor, "#FFFFFF");
+  const accent = sanitizeCssColor(t.accentColor, "#FF9900");
+  const eyebrowClr = sanitizeCssColor(t.eyebrowColor, "#FF9900");
+  const footerBg = sanitizeCssColor(t.footerBgColor, "#F8FAFC");
+  const mutedClr = sanitizeCssColor(t.mutedTextColor, "#64748B");
+  const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
+
+  const badgeColors = {
+    success: "background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;",
+    info: "background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;",
+    warning: "background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;",
+    danger: "background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;",
+  };
+  const badgeStyle = params.badgeStyle || "success";
+  const resolvedEyebrow = params.eyebrow || t.eyebrowText;
+  const badgeLabel = params.badgeText || (t.showStatusBadge ? t.defaultBadgeText : "");
+
+  const headerSection =
+    t.headerStyle === "banner"
+      ? `
+          <tr>
+            <td style="background:${headerBg};padding:24px 26px 22px 26px;text-align:center;border-bottom:3px solid ${accent};">
+              <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:${eyebrowClr};font-weight:800;margin-bottom:8px;">
+                ${escapeHtml(resolvedEyebrow)}
+              </div>
+              <h1 style="margin:0;font-size:20px;line-height:1.35;font-weight:800;color:${headerText};">
+                ${escapeHtml(params.heading)}
+              </h1>
+              ${
+                params.subheading
+                  ? `<p style="margin:6px 0 0 0;font-size:12px;color:${mutedClr};">${escapeHtml(params.subheading)}</p>`
+                  : ""
+              }
+            </td>
+          </tr>`
+      : `
+          <tr>
+            <td style="background:${cardBg};padding:22px 24px 16px 24px;border-top:3px solid ${accent};border-bottom:1px solid #F1F5F9;">
+              <div style="font-size:12px;color:${eyebrowClr};font-weight:700;margin-bottom:4px;">
+                ${escapeHtml(resolvedEyebrow)}
+              </div>
+              <h1 style="margin:0;font-size:19px;line-height:1.35;font-weight:700;color:${headerText};">
+                ${escapeHtml(params.heading)}
+              </h1>
+              ${
+                params.subheading
+                  ? `<p style="margin:4px 0 0 0;font-size:12px;color:${mutedClr};">${escapeHtml(params.subheading)}</p>`
+                  : ""
+              }
+            </td>
+          </tr>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>${escapeHtml(params.title)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:${outerBg};color:${bodyClr};margin:0;padding:24px 12px;-webkit-font-smoothing:antialiased;">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:580px;background:${cardBg};border:1px solid ${cardBorder};border-radius:16px;overflow:hidden;">
+          ${headerSection}
+          <tr>
+            <td style="padding:24px 26px;">
+              ${
+                t.showStatusBadge && badgeLabel
+                  ? `<div style="margin-bottom:16px;"><span style="display:inline-block;${badgeColors[badgeStyle]}font-size:11px;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;padding:5px 12px;border-radius:999px;">${escapeHtml(badgeLabel)}</span></div>`
+                  : ""
+              }
+              ${params.bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="background:${footerBg};border-top:1px solid ${cardBorder};padding:16px 24px;text-align:center;">
+              <p style="margin:0 0 3px 0;font-size:12px;font-weight:700;color:#1E293B;">
+                ${escapeHtml(t.footerTitle)}
+              </p>
+              <p style="margin:0;font-size:11px;color:${mutedClr};">
+                ${escapeHtml(t.footerSubtitle)}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export function renderEmailTemplate(params: {
+  subject: string;
+  bodyText: string;
+  bodyHtml?: string | null;
+  variables: EmailTemplateVariables;
+  badgeText?: string;
+  badgeStyle?: "success" | "info" | "warning" | "danger";
+  ctaUrl?: string;
+  ctaLabel?: string;
+  theme?: Partial<EmailThemeConfig> | null;
+}): { subject: string; text: string; html: string } {
+  const {
+    subject,
+    bodyText,
+    bodyHtml,
+    variables,
+    badgeText,
+    badgeStyle = "success",
+    ctaUrl,
+    ctaLabel,
+    theme,
+  } = params;
+
+  const t = mergeEmailTheme(theme);
+  const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
+  const mutedClr = sanitizeCssColor(t.mutedTextColor, "#64748B");
+  const accent = sanitizeCssColor(t.accentColor, "#FF9900");
+  const ticketBg = sanitizeCssColor(t.ticketBoxBgColor, "#0F172A");
+  const ticketText = sanitizeCssColor(t.ticketBoxTextColor, "#FFFFFF");
+  const ctaBg = sanitizeCssColor(t.ctaBgColor, "#FF9900");
+  const ctaClr = sanitizeCssColor(t.ctaTextColor, "#0F172A");
+
+  const renderedSubject = interpolateString(subject, variables, false).trim();
+  const renderedText = interpolateString(bodyText, variables, false);
+
+  if (bodyHtml && bodyHtml.trim()) {
+    const interpolatedCustom = interpolateString(bodyHtml, variables, true);
+    if (/^\s*(<!doctype|<html)/i.test(interpolatedCustom)) {
+      return {
+        subject: renderedSubject,
+        text: renderedText,
+        html: interpolatedCustom,
+      };
+    }
+    const htmlWrapped = wrapTransactionalEmailHtml({
+      title: renderedSubject,
+      heading: variables.event_name || "AWS Student Builder Group Event",
+      badgeText,
+      badgeStyle,
+      bodyHtml: interpolatedCustom,
+      theme: t,
+    });
+    return {
+      subject: renderedSubject,
+      text: renderedText,
+      html: htmlWrapped,
+    };
+  }
+
+  // Build crisp responsive HTML email wrapping the rendered plain-text template
+  const paragraphs = renderedText
+    .split(/\n{2,}/)
+    .map((block) => {
+      const escapedLines = block
+        .split("\n")
+        .map((line) => escapeHtml(line))
+        .join("<br />");
+      return `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:0 0 14px 0;">${escapedLines}</p>`;
+    })
+    .join("\n");
+
+  const ticketBoxHtml =
+    t.showTicketBox && variables.ticket_id
+      ? t.ticketBoxStyle === "dark-card"
+        ? `
+    <div style="background:${ticketBg};color:${ticketText};border-radius:12px;padding:18px 20px;margin:18px 0;text-align:center;">
+      <div style="font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:${accent};font-weight:800;margin-bottom:6px;">
+        ${escapeHtml(t.ticketBoxLabel)}
+      </div>
+      <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:21px;font-weight:800;letter-spacing:2px;color:${ticketText};">
+        ${escapeHtml(variables.ticket_id)}
+      </div>
+      <div style="font-size:11px;color:#CBD5E1;margin-top:6px;">
+        Reg ID: ${escapeHtml(variables.registration_id)}
+      </div>
+    </div>`
+        : `
+    <div style="background:${ticketBg};border:1px solid #CBD5E1;border-radius:10px;padding:14px 16px;margin:16px 0;">
+      <div style="font-size:11px;color:${mutedClr};font-weight:600;margin-bottom:4px;">
+        ${escapeHtml(t.ticketBoxLabel)}
+      </div>
+      <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:800;letter-spacing:1px;color:${ticketText};">
+        ${escapeHtml(variables.ticket_id)}
+      </div>
+      <div style="font-size:12px;color:${bodyClr};margin-top:4px;">
+        Registration ID: ${escapeHtml(variables.registration_id)}
+      </div>
+    </div>`
+      : "";
+
+  const resolvedCtaUrl = ctaUrl || variables.pass_url;
+  const resolvedCtaLabel = ctaLabel || t.ctaLabel;
+  const ctaHtml =
+    t.showCtaButton && resolvedCtaUrl
+      ? `
+    <div style="text-align:center;margin:20px 0 8px 0;">
+      <a href="${escapeHtml(resolvedCtaUrl)}" style="display:inline-block;background:${ctaBg};color:${ctaClr};text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
+        ${escapeHtml(resolvedCtaLabel)}
+      </a>
+    </div>`
+      : "";
+
+  const html = wrapTransactionalEmailHtml({
+    title: renderedSubject,
+    heading: variables.event_name || "AWS Student Builder Group Event",
+    badgeText,
+    badgeStyle,
+    bodyHtml: `${paragraphs}\n${ticketBoxHtml}\n${ctaHtml}`,
+    theme: t,
+  });
+
+  return { subject: renderedSubject, text: renderedText, html };
+}

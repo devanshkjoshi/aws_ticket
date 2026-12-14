@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <defs>
+    <radialGradient id="awsGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#FF9900" stop-opacity="0.28" />
+      <stop offset="55%" stop-color="#00A1C9" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#0F141B" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="awsRing" x1="20" y1="20" x2="220" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9900" />
+      <stop offset="55%" stop-color="#FFB84D" />
+      <stop offset="100%" stop-color="#00A1C9" />
+    </linearGradient>
+    <linearGradient id="awsCloudFill" x1="55" y1="65" x2="185" y2="145" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#232F3E" />
+      <stop offset="100%" stop-color="#161E2E" />
+    </linearGradient>
+    <linearGradient id="awsSmile" x1="62" y1="158" x2="178" y2="158" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9900" />
+      <stop offset="100%" stop-color="#FFB84D" />
+    </linearGradient>
+  </defs>
+
+  <circle cx="120" cy="120" r="112" fill="url(#awsGlow)" />
+  <circle cx="120" cy="120" r="102" fill="#131922" stroke="url(#awsRing)" stroke-width="3" />
+  <circle cx="120" cy="120" r="90" stroke="#00A1C9" stroke-opacity="0.25" stroke-width="1.2" stroke-dasharray="6 6" />
+
+  <!-- Cloud Silhouette -->
+  <path
+    d="M78 136H164C176.15 136 186 126.15 186 114C186 102.75 177.55 93.47 166.66 92.16C163.31 75.53 148.62 63 131 63C117.16 63 105.13 70.73 99 82.13C96.26 80.77 93.17 80 89.9 80C78.47 80 69.2 89.27 69.2 100.7C69.2 102.07 69.34 103.4 69.6 104.69C60.75 107.65 54.4 116 54.4 125.84C54.4 131.45 64.97 136 78 136Z"
+    fill="url(#awsCloudFill)"
+    stroke="#38BDF8"
+    stroke-opacity="0.65"
+    stroke-width="2.5"
+  />
+
+  <!-- AWS Bold Mark inside Cloud -->
+  <text
+    x="120"
+    y="117"
+    text-anchor="middle"
+    fill="#F8FAFC"
+    font-family="Space Grotesk, Inter, system-ui, sans-serif"
+    font-size="36"
+    font-weight="800"
+    letter-spacing="2"
+  >
+    AWS
+  </text>
+
+  <!-- Signature Smile Arrow -->
+  <path
+    d="M66 150C98 171 142 171 174 150"
+    stroke="url(#awsSmile)"
+    stroke-width="6.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M164 146L177 148.5L171.5 161"
+    stroke="#FFB84D"
+    stroke-width="5.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <text
+    x="120"
+    y="191"
+    text-anchor="middle"
+    fill="#94A3B8"
+    font-family="Inter, system-ui, sans-serif"
+    font-size="11"
+    font-weight="700"
+    letter-spacing="3.5"
+  >
+    CLOUD EVENTS
+  </text>
+</svg>

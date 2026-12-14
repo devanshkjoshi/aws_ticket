@@ -1,0 +1,160 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap');
+
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+:root {
+  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-space-grotesk: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F5F9;
+  --bg-soft: #E2E8F0;
+
+  --accent-primary: #FF9900;
+  --accent-primary-hover: #EC8C00;
+  --accent-secondary: #0972D3;
+  --accent-secondary-hover: #065EA8;
+  --accent-blue: #0284C7;
+
+  --text-primary: #16191F;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --text-disabled: #94A3B8;
+}
+
+body {
+  background-color: #FFFFFF;
+  color: #16191F;
+  font-family: var(--font-inter);
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Light Graph-Paper Grid Background matching LJIET AWS SBG site */
+.cosmic-bg {
+  background-color: #FFFFFF;
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+/* Squid Ink Hero Band (Screenshot Hero Section) */
+.aws-hero-band {
+  background-color: #161E2D;
+  background-image:
+    radial-gradient(circle at 80% 20%, rgba(255, 153, 0, 0.14) 0%, transparent 48%),
+    radial-gradient(circle at 15% 80%, rgba(9, 114, 211, 0.16) 0%, transparent 50%),
+    linear-gradient(180deg, rgba(22, 30, 45, 0.94) 0%, rgba(15, 23, 42, 0.98) 100%);
+}
+
+/* AWS Orange CTA Fill */
+.bg-aws-gradient {
+  background: linear-gradient(135deg, #FF9900 0%, #FFA826 100%);
+}
+
+.bg-aws-gradient-hover:hover {
+  background: linear-gradient(135deg, #EC8C00 0%, #FF9900 100%);
+}
+
+/* Gradient Text */
+.text-aws-gradient {
+  background: linear-gradient(135deg, #FF9900 0%, #D97706 45%, #0972D3 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F8FAFC;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #FF9900;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-progress-shimmer {
+  animation: progress-shimmer 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spin-slow-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes cosmic-pulse {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-spin-slow {
+  animation: spin-slow 10s linear infinite;
+}
+
+.animate-spin-slow-reverse {
+  animation: spin-slow-reverse 15s linear infinite;
+}
+
+.animate-cosmic-pulse {
+  animation: cosmic-pulse 3s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: float-gentle 4s ease-in-out infinite;
+}

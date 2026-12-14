@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="675" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1017" />
+      <stop offset="50%" stop-color="#141C28" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <radialGradient id="orangeGlow" cx="25%" cy="30%" r="50%">
+      <stop offset="0%" stop-color="#FF9900" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#FF9900" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="cyanGlow" cx="80%" cy="65%" r="48%">
+      <stop offset="0%" stop-color="#00A1C9" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#00A1C9" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#38BDF8" stroke-opacity="0.08" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="675" fill="url(#bgGrad)" />
+  <rect width="1200" height="675" fill="url(#grid)" />
+  <rect width="1200" height="675" fill="url(#orangeGlow)" />
+  <rect width="1200" height="675" fill="url(#cyanGlow)" />
+
+  <!-- Decorative Architecture Nodes -->
+  <g stroke="#38BDF8" stroke-opacity="0.28" stroke-width="1.5">
+    <line x1="160" y1="150" x2="380" y2="210" />
+    <line x1="380" y1="210" x2="620" y2="140" />
+    <line x1="620" y1="140" x2="920" y2="230" />
+    <line x1="380" y1="210" x2="540" y2="340" />
+    <line x1="920" y1="230" x2="1040" y2="160" />
+  </g>
+  <g fill="#FF9900" fill-opacity="0.85">
+    <circle cx="160" cy="150" r="6" />
+    <circle cx="380" cy="210" r="8" />
+    <circle cx="620" cy="140" r="6" />
+    <circle cx="920" cy="230" r="8" />
+    <circle cx="1040" cy="160" r="5" />
+    <circle cx="540" cy="340" r="5" fill="#00A1C9" />
+  </g>
+
+  <!-- Subtle AWS Smile Accent -->
+  <path
+    d="M780 280C860 325 975 325 1060 278"
+    stroke="#FF9900"
+    stroke-opacity="0.35"
+    stroke-width="8"
+    stroke-linecap="round"
+  />
+</svg>

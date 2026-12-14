@@ -1,0 +1,360 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  sanitizeCsvCell,
+  sanitizeImportedText,
+  buildSafeCsv,
+  parseCsvContent,
+} from "../lib/security/csv-sanitize";
+import { verifyWebhookAuth, generateWebhookSecret } from "../lib/security/webhook-auth";
+import { checkRateLimit } from "../lib/security/rate-limit";
+import { renderEmailTemplate, DEFAULT_TICKET_CONFIRMATION_TEMPLATE, htmlToPlainText } from "../lib/email/template-engine";
+import { EMAIL_THEME_PRESETS } from "../lib/email/theme";
+import { sanitizeDisplayName, buildAlignedFromHeader } from "../lib/email/smtp";
+import { generateGoogleAppsScriptSnippet } from "../lib/services/google-apps-script";
+import { extractRegistrationFields } from "../lib/services/registration-ingest";
+import { suggestColumnMapping, generateCsvTemplateString } from "../lib/services/csv-import";
+import { signAdminSession, getAdminSession } from "../lib/admin/auth";
+import { generateQrToken } from "../lib/qr/generate-qr";
+import { buildOpaqueQrPayload } from "../lib/qr/payload";
+import { generatePassPdf } from "../lib/pdf/generate-pass-pdf";
+import { generateCertificatePdf } from "../lib/pdf/generate-certificate-pdf";
+import { createDefaultCertificateTemplate } from "../lib/pdf/certificate-types";
+import { computeNextRetryIso } from "../lib/services/registration-workflow";
+import { generateUniqueTicketCode } from "../lib/services/ticket-service";
+import { extractGoogleDriveFileId, parseMediaLinks, collectRegistrationMedia } from "../lib/media/google-drive";
+
+describe("Security & CSV Sanitization", () => {
+  it("neutralizes spreadsheet formula injection on CSV export", () => {
+    assert.equal(sanitizeCsvCell("=CMD('calc')"), "'=CMD('calc')");
+    assert.equal(sanitizeCsvCell("+1+2"), "'+1+2");
+    assert.equal(sanitizeCsvCell("-2+3"), "'-2+3");
+    assert.equal(sanitizeCsvCell("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+    assert.equal(sanitizeCsvCell("Normal Name"), "Normal Name");
+    assert.equal(sanitizeCsvCell('Quote "test", comma'), '"Quote ""test"", comma"');
+  });
+
+  it("parses UTF-8 BOM CSV with quoted newlines and commas", () => {
+    const raw = '\uFEFF"Full Name","Email","Notes"\r\n"Patel, Riya","riya@ljku.edu.in","Line 1\nLine 2"';
+    const { headers, rows } = parseCsvContent(raw);
+    assert.deepEqual(headers, ["Full Name", "Email", "Notes"]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0][0], "Patel, Riya");
+    assert.equal(rows[0][1], "riya@ljku.edu.in");
+    assert.equal(rows[0][2], "Line 1\nLine 2");
+  });
+
+  it("strips dangerous formula prefixes on imported text and generates valid CSV template", () => {
+    assert.equal(sanitizeImportedText("=HYPERLINK(\"evil\")"), 'HYPERLINK("evil")');
+    const tpl = generateCsvTemplateString();
+    assert.ok(tpl.startsWith("\uFEFF"));
+    assert.ok(tpl.includes("Full Name"));
+    assert.ok(tpl.includes("UPI Transaction ID"));
+
+    const safeExport = buildSafeCsv(["Name", "Formula"], [["Alice", "=1+1"]]);
+    assert.ok(safeExport.includes("'=1+1"));
+  });
+});
+
+describe("Webhook Authentication & Rate Limiting", () => {
+  it("verifies timing-safe secret and HMAC-SHA256 webhook signatures", async () => {
+    const crypto = await import("crypto");
+    const secret = generateWebhookSecret();
+    const rawBody = JSON.stringify({ googleFormId: "form_123", submissions: [] });
+    const sig = "sha256=" + crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+
+    assert.equal(
+      verifyWebhookAuth({ rawBody, providedSignature: sig, expectedSecret: secret }),
+      true
+    );
+    assert.equal(
+      verifyWebhookAuth({ rawBody, providedSecret: `Bearer ${secret}`, expectedSecret: secret }),
+      true
+    );
+    assert.equal(
+      verifyWebhookAuth({ rawBody, providedSecret: "wrong_secret", expectedSecret: secret }),
+      false
+    );
+    assert.equal(
+      verifyWebhookAuth({ rawBody: rawBody + "tamper", providedSignature: sig, expectedSecret: secret }),
+      false
+    );
+  });
+
+  it("enforces sliding-window rate limits", () => {
+    const key = `test-rl-${Date.now()}`;
+    for (let i = 0; i < 3; i++) {
+      assert.equal(checkRateLimit(key, 3, 10_000).allowed, true);
+    }
+    assert.equal(checkRateLimit(key, 3, 10_000).allowed, false);
+  });
+});
+
+describe("Dynamic Form & CSV Field Mapping", () => {
+  it("extracts arbitrary form/CSV columns into normalized fields and preserves custom responses", () => {
+    const raw = {
+      "Participant Name": "Devansh Joshi",
+      "E-mail Address": "DEVANSH@LJKU.EDU.IN",
+      "WhatsApp Number": "+91 98765-43210",
+      "College Name": "LJIET Ahmedabad",
+      "Branch": "Computer Engineering",
+      "Current Year": "3rd Year",
+      "Ticket Tier": "VIP Architect Pass",
+      "Qty": "2",
+      "Amount Paid": "₹699",
+      "UTR": "432198765432",
+      "T-Shirt Size": "L",
+    };
+
+    const mapped = extractRegistrationFields(raw);
+    assert.equal(mapped.fullName, "Devansh Joshi");
+    assert.equal(mapped.email, "devansh@ljku.edu.in");
+    assert.equal(mapped.mobileNumber, "9876543210");
+    assert.equal(mapped.collegeInstitution, "LJIET Ahmedabad");
+    assert.equal(mapped.department, "Computer Engineering");
+    assert.equal(mapped.passCategory, "VIP Architect Pass");
+    assert.equal(mapped.numPasses, 2);
+    assert.equal(mapped.amount, 699);
+    assert.equal(mapped.upiTransactionId, "432198765432");
+    assert.ok(mapped.customResponses.some((r) => r.label === "T-Shirt Size" && r.value === "L"));
+  });
+
+  it("suggests interactive CSV column mappings accurately", () => {
+    const suggestion = suggestColumnMapping([
+      "Full Name",
+      "Email",
+      "Contact",
+      "Transaction ID",
+      "Amount Paid",
+      "Pass Type",
+    ]);
+    assert.equal(suggestion["Full Name"], "fullName");
+    assert.equal(suggestion["Email"], "email");
+    assert.equal(suggestion["Contact"], "mobileNumber");
+    assert.equal(suggestion["Transaction ID"], "upiTransactionId");
+    assert.equal(suggestion["Amount Paid"], "amount");
+    assert.equal(suggestion["Pass Type"], "passCategory");
+  });
+
+  it("generates Google Apps Script with webhook URL, form ID, and HMAC signing", () => {
+    const script = generateGoogleAppsScriptSnippet({
+      webhookUrl: "https://example.com/api/webhooks/google-forms",
+      googleFormId: "1FAIpQLSfTestFormId",
+      webhookSecret: "whsec_test_123",
+    });
+    assert.ok(script.includes("1FAIpQLSfTestFormId"));
+    assert.ok(script.includes("computeHmacSha256Signature"));
+    assert.ok(script.includes("syncAllResponses"));
+  });
+});
+
+describe("Email Template Engine & Exponential Backoff", () => {
+  it("renders default confirmation template with XSS-safe HTML escaping", () => {
+    const rendered = renderEmailTemplate({
+      subject: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.subject,
+      bodyText: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.body_text,
+      variables: {
+        event_name: "Cloud Ignite 2026",
+        attendee_name: "<script>alert(1)</script>Riya",
+        registration_id: "REG26-ABCD12",
+        ticket_id: "AWS26-998877",
+      },
+    });
+    assert.equal(rendered.subject, "Your Registration is Confirmed – Cloud Ignite 2026");
+    assert.ok(rendered.text.includes("Registration ID: REG26-ABCD12"));
+    assert.ok(rendered.text.includes("Ticket ID: AWS26-998877"));
+    assert.ok(rendered.text.includes("AWS Student Builder Group – LJIET"));
+    assert.ok(!rendered.html.includes("<script>alert(1)</script>"));
+    assert.ok(rendered.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;Riya"));
+    assert.ok(rendered.html.includes("#0F172A"));
+    assert.ok(rendered.html.includes("DIGITAL TICKET ID"));
+
+    const lightRendered = renderEmailTemplate({
+      subject: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.subject,
+      bodyText: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.body_text,
+      variables: {
+        event_name: "Cloud Summit",
+        attendee_name: "Dev",
+        registration_id: "REG-2",
+        ticket_id: "AWS26-111111",
+        pass_url: "https://tempdemodevansh.vercel.app/pass/sample",
+      },
+      theme: EMAIL_THEME_PRESETS["aws-light-minimal"].theme,
+    });
+    assert.ok(lightRendered.html.includes("#0972D3"));
+
+    const noCtaRendered = renderEmailTemplate({
+      subject: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.subject,
+      bodyText: DEFAULT_TICKET_CONFIRMATION_TEMPLATE.body_text,
+      variables: {
+        event_name: "Cloud Summit",
+        attendee_name: "Dev",
+        registration_id: "REG-3",
+        ticket_id: "AWS26-222222",
+        pass_url: "https://tempdemodevansh.vercel.app/pass/hidden",
+      },
+      theme: { showCtaButton: false },
+    });
+    assert.equal(noCtaRendered.html.includes("View Digital QR Ticket"), false);
+    assert.equal(noCtaRendered.html.includes("/pass/hidden"), false);
+
+    const postEvent = renderEmailTemplate({
+      subject: "Thanks – {{event_name}}",
+      bodyText: "Hi {{attendee_name}} <{{ticket_id}}>: {{certificate_url}}",
+      variables: {
+        event_name: "Cloud Ignite 2026",
+        attendee_name: "Dev",
+        registration_id: "REG-1",
+        ticket_id: "AWS26-999999",
+        certificate_url: "https://example.com/cert?id=1",
+      },
+      ctaUrl: "https://example.com/cert?id=1",
+      ctaLabel: "Access Participation Certificate",
+    });
+    assert.ok(postEvent.html.includes("Access Participation Certificate"));
+    assert.ok(postEvent.html.includes("https://example.com/cert?id=1"));
+
+    // Anti-spam sender alignment & plain-text generation
+    assert.equal(sanitizeDisplayName("AWS STUDENT BUILDER GROUP"), "AWS Student Builder Group - LJIET");
+    assert.equal(sanitizeDisplayName("THE CELESTIA PARTY 2026"), "AWS Student Builder Group - LJIET");
+    const aligned = buildAlignedFromHeader({
+      host: "smtp.gmail.com",
+      smtpUser: "sender@gmail.com",
+      requestedFromEmail: "other@gmail.com",
+      requestedFromName: "AWS STUDENT BUILDER GROUP",
+      replyTo: "aws.sbg.ljiet@gmail.com",
+    });
+    assert.equal(aligned.fromEmail, "sender@gmail.com");
+    assert.equal(aligned.replyToEmail, "aws.sbg.ljiet@gmail.com");
+    assert.ok(aligned.fromHeader.includes("AWS Student Builder Group - LJIET"));
+    assert.equal(htmlToPlainText("<p>Hello <strong>Riya</strong></p>"), "Hello Riya");
+  });
+
+  it("computes increasing exponential backoff delays", () => {
+    const t1 = new Date(computeNextRetryIso(1, 60)).getTime();
+    const t2 = new Date(computeNextRetryIso(2, 60)).getTime();
+    const t3 = new Date(computeNextRetryIso(3, 60)).getTime();
+    assert.ok(t2 > t1);
+    assert.ok(t3 > t2);
+  });
+});
+
+describe("Admin RBAC Session & Non-Guessable Ticket PDF Generation", () => {
+  it("signs and verifies RBAC session tokens and rejects tampering", async () => {
+    const token = await signAdminSession("lead_admin", "super_admin", "00000000-0000-0000-0000-000000000001");
+    const session = await getAdminSession(token);
+    assert.ok(session);
+    assert.equal(session.username, "lead_admin");
+    assert.equal(session.role, "super_admin");
+    assert.equal(session.adminId, "00000000-0000-0000-0000-000000000001");
+
+    const tampered = token.slice(0, -4) + "AAAA";
+    assert.equal(await getAdminSession(tampered), null);
+  });
+
+  it("generates unique non-guessable QR tokens, ticket codes, and valid PDF buffers", async () => {
+    const qr1 = generateQrToken();
+    const qr2 = generateQrToken();
+    assert.equal(qr1.length, 64);
+    assert.notEqual(qr1, qr2);
+
+    const opaquePayload = buildOpaqueQrPayload(qr1, "AWS26-TEST01");
+    assert.equal(opaquePayload, qr1);
+    assert.equal(/^https?:\/\//i.test(opaquePayload), false);
+    assert.equal(
+      buildOpaqueQrPayload(`https://tempdemodevansh.vercel.app/verify/${qr1}`, "AWS26-TEST01"),
+      qr1
+    );
+    assert.equal(buildOpaqueQrPayload(null, "AWS26-TEST01"), "AWS26-TEST01");
+
+    const code1 = generateUniqueTicketCode("AWS26");
+    const code2 = generateUniqueTicketCode("AWS26");
+    assert.match(code1, /^AWS26-[A-Z0-9]{6}$/);
+    assert.notEqual(code1, code2);
+
+    const pdfBuf = await generatePassPdf({
+      passCode: code1,
+      registrationCode: "REG26-TEST01",
+      qrToken: qr1,
+      attendeeName: "Riya Patel",
+      enrollmentId: "24CS1021",
+      passTypeName: "Builder Pass",
+      eventTitle: "Cloud Ignite 2026",
+      eventDate: "20 Dec 2026",
+      eventTime: "9:00 AM Onwards",
+      venueName: "LJIET Auditorium",
+      venueLocation: "Ahmedabad",
+      paidAmount: 249,
+      paymentStatus: "Verified",
+    });
+
+    assert.ok(Buffer.isBuffer(pdfBuf));
+    assert.ok(pdfBuf.length > 5000);
+    assert.equal(pdfBuf.subarray(0, 5).toString("utf8"), "%PDF-");
+
+    // Personalized PDF Certificate generation
+    const certTemplate = createDefaultCertificateTemplate("evt-1");
+    const certPdfBuf = await generateCertificatePdf({
+      template: certTemplate,
+      recipient: {
+        attendeeName: "Riya Patel",
+        eventName: "Cloud Ignite 2026",
+        eventDate: "20 Dec 2026",
+        passCategory: "Builder Pass",
+        ticketId: code1,
+        registrationId: "REG26-TEST01",
+      },
+    });
+    assert.ok(Buffer.isBuffer(certPdfBuf));
+    assert.ok(certPdfBuf.length > 5000);
+    assert.equal(certPdfBuf.subarray(0, 5).toString("utf8"), "%PDF-");
+  });
+});
+
+describe("Google Drive Photo & Receipt URL Resolution", () => {
+  it("extracts Google Drive file IDs from open, view, uc, and bare upload IDs", () => {
+    const sampleId = "1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345";
+    assert.equal(
+      extractGoogleDriveFileId(`https://drive.google.com/open?id=${sampleId}`),
+      sampleId
+    );
+    assert.equal(
+      extractGoogleDriveFileId(`https://drive.google.com/file/d/${sampleId}/view?usp=sharing`),
+      sampleId
+    );
+    assert.equal(
+      extractGoogleDriveFileId(`https://drive.google.com/uc?id=${sampleId}&export=download`),
+      sampleId
+    );
+    assert.equal(extractGoogleDriveFileId(sampleId, false), null);
+    assert.equal(extractGoogleDriveFileId(sampleId, true), sampleId);
+  });
+
+  it("collects and normalizes photos from primary screenshot field and custom Google Form questions", () => {
+    const sampleId1 = "1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345";
+    const sampleId2 = "1zYxWvUtSrQpOnMlKjIhGfEdCbA987654";
+
+    const extracted = extractRegistrationFields({
+      "Full Name": "Meera Nair",
+      Email: "meera@ljiet.edu.in",
+      "Upload Photo": [sampleId1],
+    });
+    assert.equal(extracted.paymentScreenshotUrl, `https://drive.google.com/open?id=${sampleId1}`);
+
+    const media = collectRegistrationMedia({
+      payment_screenshot_url: `https://drive.google.com/open?id=${sampleId1}`,
+      custom_answers_json: {
+        "Payment Screenshot": `https://drive.google.com/file/d/${sampleId2}/view?usp=drivesdk`,
+      },
+    });
+    assert.equal(media.length, 2);
+    assert.equal(media[0].thumbnailUrl, `https://drive.google.com/thumbnail?id=${sampleId1}&sz=w1200`);
+    assert.equal(media[1].thumbnailUrl, `https://drive.google.com/thumbnail?id=${sampleId2}&sz=w1200`);
+
+    const parsedMulti = parseMediaLinks(
+      `https://drive.google.com/open?id=${sampleId1}, https://drive.google.com/open?id=${sampleId2}`
+    );
+    assert.equal(parsedMulti.length, 2);
+  });
+});
