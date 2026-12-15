@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { formatEventDate } from "@/lib/event-config";
+import { ADMIN_COOKIE_NAME, getAdminSession } from "@/lib/admin/auth";
 
 export async function GET(
   request: Request,
@@ -8,6 +10,8 @@ export async function GET(
 ) {
   try {
     const { passId } = await params;
+    const { searchParams } = new URL(request.url);
+    const providedToken = searchParams.get("token")?.trim() || "";
 
     if (!passId) {
       return NextResponse.json({ error: "Pass ID required" }, { status: 400 });
@@ -32,6 +36,21 @@ export async function GET(
     }
 
     const { data: pass, error } = await query.maybeSingle();
+
+    if (pass) {
+      const cookieStore = await cookies();
+      const adminSession = await getAdminSession(cookieStore.get(ADMIN_COOKIE_NAME)?.value);
+      const isAdmin = Boolean(adminSession && adminSession.role !== "scanner");
+      const tokenMatches = Boolean(providedToken && pass.qr_token === providedToken);
+
+      // Protect against unauthorized enumeration using guessable pass_code
+      if (!isAdmin && !tokenMatches && !isUuid && !isQrToken) {
+        return NextResponse.json(
+          { error: "Unauthorized pass access. Valid validation token or admin session required." },
+          { status: 403 }
+        );
+      }
+    }
 
     if (error || !pass) {
       return NextResponse.json({ error: "Pass not found" }, { status: 404 });

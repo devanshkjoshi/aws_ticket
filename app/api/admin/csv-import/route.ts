@@ -11,6 +11,11 @@ import {
 } from "@/lib/services/csv-import";
 import { buildSafeCsv } from "@/lib/security/csv-sanitize";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
+import {
+  parseExcelBufferToCsv,
+  generateExcelTemplateBuffer,
+} from "@/lib/services/excel-parser";
+import { fetchGoogleSheetAsCsv } from "@/lib/services/google-sheet";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +25,19 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const action = searchParams.get("action");
+
+  if (action === "xlsx_template") {
+    const buf = await generateExcelTemplateBuffer();
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="aws_sbg_attendees_template.xlsx"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   if (action === "template") {
     const csv = generateCsvTemplateString();
@@ -102,29 +120,98 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json();
-    const {
-      action,
-      eventId,
-      filename = "import.csv",
-      csvText,
-      columnMapping,
-      importMode = "SKIP_DUPLICATES",
-      allowSameFileRetry = false,
-    } = body;
+    const contentType = request.headers.get("content-type") || "";
+    let action = "";
+    let eventId = "";
+    let filename = "import.csv";
+    let csvText = "";
+    let columnMapping: Record<string, string> | undefined;
+    let importMode: string = "SKIP_DUPLICATES";
+    let allowSameFileRetry = false;
+    let googleSheetUrl = "";
+
+    const limits = await getCsvImportLimits();
+    const maxBytes = limits.maxFileSizeMb * 1024 * 1024;
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await request.formData();
+      action = String(formData.get("action") || "preview");
+      eventId = String(formData.get("eventId") || "");
+      importMode = String(formData.get("importMode") || "SKIP_DUPLICATES");
+      allowSameFileRetry = String(formData.get("allowSameFileRetry") || "") === "true";
+
+      const rawMap = formData.get("columnMapping");
+      if (typeof rawMap === "string" && rawMap.trim()) {
+        try {
+          columnMapping = JSON.parse(rawMap);
+        } catch {}
+      }
+
+      const file = formData.get("file");
+      if (file && file instanceof File) {
+        filename = file.name || "import.xlsx";
+        if (file.size > maxBytes) {
+          return NextResponse.json(
+            { error: `File exceeds maximum allowed size of ${limits.maxFileSizeMb} MB.` },
+            { status: 413 }
+          );
+        }
+        const lowerName = filename.toLowerCase();
+        if (lowerName.endsWith(".xls")) {
+          return NextResponse.json(
+            { error: "Legacy .xls format is not supported. Please save as .xlsx or .csv." },
+            { status: 400 }
+          );
+        }
+        if (lowerName.endsWith(".xlsx")) {
+          const ab = await file.arrayBuffer();
+          csvText = await parseExcelBufferToCsv(ab);
+        } else {
+          csvText = await file.text();
+        }
+      } else {
+        csvText = String(formData.get("csvText") || "");
+        filename = String(formData.get("filename") || filename);
+        googleSheetUrl = String(formData.get("googleSheetUrl") || "");
+      }
+    } else {
+      const body = await request.json();
+      action = body.action;
+      eventId = body.eventId;
+      filename = body.filename || filename;
+      csvText = body.csvText || "";
+      googleSheetUrl = body.googleSheetUrl || "";
+      columnMapping = body.columnMapping;
+      importMode = body.importMode || "SKIP_DUPLICATES";
+      allowSameFileRetry = Boolean(body.allowSameFileRetry);
+
+      if (!csvText && googleSheetUrl) {
+        const fetched = await fetchGoogleSheetAsCsv(googleSheetUrl);
+        csvText = fetched.csvText;
+        filename = `google-sheet-${fetched.spreadsheetId.slice(0, 8)}-${fetched.gid}.csv`;
+      } else if (!csvText && typeof body.xlsxBase64 === "string" && body.xlsxBase64) {
+        const buf = Buffer.from(body.xlsxBase64, "base64");
+        if (buf.byteLength > maxBytes) {
+          return NextResponse.json(
+            { error: `Excel file exceeds maximum allowed size of ${limits.maxFileSizeMb} MB.` },
+            { status: 413 }
+          );
+        }
+        csvText = await parseExcelBufferToCsv(buf);
+      }
+    }
 
     if (!eventId || eventId === "ALL") {
       return NextResponse.json({ error: "Please select a specific Event before importing." }, { status: 400 });
     }
     if (!csvText || typeof csvText !== "string") {
-      return NextResponse.json({ error: "CSV file content is required." }, { status: 400 });
+      return NextResponse.json({ error: "Excel (.xlsx) or CSV file content is required." }, { status: 400 });
     }
 
-    const limits = await getCsvImportLimits();
     const byteSize = Buffer.byteLength(csvText, "utf8");
-    if (byteSize > limits.maxFileSizeMb * 1024 * 1024) {
+    if (byteSize > maxBytes) {
       return NextResponse.json(
-        { error: `CSV exceeds maximum allowed size of ${limits.maxFileSizeMb} MB.` },
+        { error: `File exceeds maximum allowed size of ${limits.maxFileSizeMb} MB.` },
         { status: 413 }
       );
     }
@@ -140,7 +227,9 @@ export async function POST(request: Request) {
 
     if (action === "confirm") {
       const validModes: CsvImportMode[] = ["ADD_NEW", "SKIP_DUPLICATES", "IMPORT_VALID"];
-      const mode: CsvImportMode = validModes.includes(importMode) ? importMode : "SKIP_DUPLICATES";
+      const mode: CsvImportMode = validModes.includes(importMode as CsvImportMode)
+        ? (importMode as CsvImportMode)
+        : "SKIP_DUPLICATES";
 
       const result = await executeCsvImport({
         eventId,

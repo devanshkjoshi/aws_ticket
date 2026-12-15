@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { getEmailProvider } from "@/lib/email";
+import { requireAdminContext } from "@/lib/admin/session";
 
 export async function POST(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await request.json();
     const testEmail = body.testEmail || body.to;

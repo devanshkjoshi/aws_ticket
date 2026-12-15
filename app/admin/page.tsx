@@ -94,10 +94,10 @@ export default function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-black font-display text-content-primary">
-            Registration &amp; Ticket Control Center
+            Event Ticket &amp; QR Control Center
           </h1>
           <p className="text-xs text-content-muted mt-0.5">
-            AWS Student Builder Group – LJIET Chapter · Google Forms → Verification → QR Tickets → Automated Email
+            Excel Import &rarr; Admin Confirm &amp; Send Mail &rarr; Auto QR Ticket &rarr; Scan Entry, Food &amp; Goodies
           </p>
         </div>
 
@@ -115,18 +115,18 @@ export default function AdminDashboardPage() {
             ))}
           </select>
           <Link
-            href="/admin/pending-verification"
-            className="px-3.5 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Verify Payments ({stats?.pendingPayments ?? 0})</span>
-          </Link>
-          <Link
             href="/admin/csv-import"
             className="px-3 py-2 rounded-input bg-white border border-border-default hover:border-accent-primary text-xs font-bold inline-flex items-center gap-1.5"
           >
             <Upload className="w-3.5 h-3.5 text-accent-secondary" />
-            <span>CSV Import</span>
+            <span>Excel / CSV Import</span>
+          </Link>
+          <Link
+            href="/admin/pending-verification"
+            className="px-3.5 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Confirm &amp; Send ({stats?.pendingPayments ?? 0})</span>
           </Link>
           <button
             onClick={() => fetchDashboardStats(selectedEventId)}
@@ -137,6 +137,42 @@ export default function AdminDashboardPage() {
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-accent-primary" : ""}`} />
           </button>
         </div>
+      </div>
+
+      {/* Simple 4-Step Workflow Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          href="/admin/csv-import"
+          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-accent-secondary">Step 1</span>
+          <span className="text-sm font-black text-content-primary">Import Excel / CSV</span>
+          <span className="text-[11px] text-content-muted">Upload attendee list (.xlsx or .csv)</span>
+        </Link>
+        <Link
+          href="/admin/pending-verification"
+          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Step 2 (Admin Only)</span>
+          <span className="text-sm font-black text-content-primary">Confirm &amp; Send Mail</span>
+          <span className="text-[11px] text-content-muted">Approve tickets, auto-generate QR &amp; send email</span>
+        </Link>
+        <Link
+          href="/admin/email-templates"
+          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Step 3 (Admin Only)</span>
+          <span className="text-sm font-black text-content-primary">Edit Email Theme</span>
+          <span className="text-[11px] text-content-muted">Customize colors, header &amp; mail content</span>
+        </Link>
+        <Link
+          href="/admin/scanner"
+          className="bg-white border border-border-subtle hover:border-emerald-500 rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
+        >
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Step 4</span>
+          <span className="text-sm font-black text-content-primary">Scan QR at Gate</span>
+          <span className="text-[11px] text-content-muted">Mark Entry, Food &amp; Goodies done</span>
+        </Link>
       </div>
 
       {/* 8 Requested Dashboard Metrics */}

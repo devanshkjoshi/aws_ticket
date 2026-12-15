@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { requireAdminContext } from "@/lib/admin/session";
 import { generateWebhookSecret } from "@/lib/security/webhook-auth";
-import { generateGoogleAppsScriptSnippet } from "@/lib/services/google-apps-script";
+import {
+  generateGoogleAppsScriptSnippet,
+  generateGoogleSheetAppsScriptSnippet,
+} from "@/lib/services/google-apps-script";
+import {
+  extractGoogleSourceId,
+  parseGoogleSheetUrl,
+} from "@/lib/services/google-sheet";
 import { ingestRegistration } from "@/lib/services/registration-ingest";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
@@ -24,7 +31,10 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ forms: [], syncLogs: [] }, { headers: NO_STORE_HEADERS });
+    return NextResponse.json(
+      { forms: [], syncLogs: [], webhookUrl: resolveWebhookUrl(request) },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   try {
@@ -65,15 +75,24 @@ export async function GET(request: Request) {
     const { data: syncLogs } = await logsQuery;
     const webhookUrl = resolveWebhookUrl(request);
 
-    const enrichedForms = (forms || []).map((f: any) => ({
-      ...f,
-      webhookUrl,
-      appsScript: generateGoogleAppsScriptSnippet({
+    const enrichedForms = (forms || []).map((f: any) => {
+      const sheetRef = parseGoogleSheetUrl(f.google_form_url || "");
+      return {
+        ...f,
         webhookUrl,
-        googleFormId: f.google_form_id,
-        webhookSecret: f.webhook_secret,
-      }),
-    }));
+        appsScript: generateGoogleAppsScriptSnippet({
+          webhookUrl,
+          googleFormId: f.google_form_id,
+          webhookSecret: f.webhook_secret,
+        }),
+        sheetAppsScript: generateGoogleSheetAppsScriptSnippet({
+          webhookUrl,
+          spreadsheetId: sheetRef?.spreadsheetId || f.google_form_id,
+          sheetGid: sheetRef?.gid || "721793727",
+          webhookSecret: f.webhook_secret,
+        }),
+      };
+    });
 
     return NextResponse.json(
       {
@@ -220,20 +239,28 @@ export async function POST(request: Request) {
       });
     }
 
-    // Create a new Google Form integration
+    // Create a new Google Form or Google Sheet integration
     const {
       eventId,
       name,
       googleFormId,
       googleFormUrl = "",
       fieldMapping = {},
-      defaultPassCategory = "Builder Pass",
-      defaultAmount = 0,
+      defaultPassCategory = "Workshop Pass",
+      defaultAmount = 99,
     } = body;
 
-    if (!eventId || !name || !googleFormId) {
+    const extracted =
+      extractGoogleSourceId(String(googleFormId || "")) ||
+      extractGoogleSourceId(String(googleFormUrl || ""));
+    const cleanSourceId = extracted?.id || "";
+    const resolvedUrl =
+      String(googleFormUrl || "").trim() ||
+      (extracted?.kind === "sheet" ? String(googleFormId || "").trim() : "");
+
+    if (!eventId || !name || !cleanSourceId) {
       return NextResponse.json(
-        { error: "Event, Form Name, and Google Form ID are required." },
+        { error: "Event, Label, and Google Sheet/Form URL or ID are required." },
         { status: 400 }
       );
     }
@@ -244,11 +271,11 @@ export async function POST(request: Request) {
       .insert({
         event_id: eventId,
         name: String(name).trim(),
-        google_form_id: String(googleFormId).trim(),
-        google_form_url: String(googleFormUrl).trim(),
+        google_form_id: cleanSourceId,
+        google_form_url: resolvedUrl,
         webhook_secret: webhookSecret,
         field_mapping_json: fieldMapping,
-        default_pass_category: String(defaultPassCategory || "Builder Pass").trim(),
+        default_pass_category: String(defaultPassCategory || "Workshop Pass").trim(),
         default_amount: Math.max(0, Number(defaultAmount || 0)),
         is_active: true,
       })
@@ -275,6 +302,7 @@ export async function POST(request: Request) {
     });
 
     const webhookUrl = resolveWebhookUrl(request);
+    const sheetRef = parseGoogleSheetUrl(created.google_form_url || resolvedUrl);
     return NextResponse.json({
       success: true,
       form: {
@@ -283,6 +311,12 @@ export async function POST(request: Request) {
         appsScript: generateGoogleAppsScriptSnippet({
           webhookUrl,
           googleFormId: created.google_form_id,
+          webhookSecret: created.webhook_secret,
+        }),
+        sheetAppsScript: generateGoogleSheetAppsScriptSnippet({
+          webhookUrl,
+          spreadsheetId: sheetRef?.spreadsheetId || created.google_form_id,
+          sheetGid: sheetRef?.gid || "721793727",
           webhookSecret: created.webhook_secret,
         }),
       },

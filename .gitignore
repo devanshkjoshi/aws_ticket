@@ -36,6 +36,7 @@ next-env.d.ts
 
 # Temporary scratch files
 /scratch/
+/.local-db.json
 *.zip
 .env*
 

@@ -1,8 +1,19 @@
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
+import { requireAdminContext } from "@/lib/admin/session";
 
 export async function POST(request: Request) {
   try {
+    if (process.env.NODE_ENV === "production" && process.env.ENABLE_SANDBOX_CHECKOUT !== "true") {
+      const auth = await requireAdminContext(request);
+      if (!auth.ok) {
+        return NextResponse.json(
+          { error: "Sandbox order endpoint is disabled in production." },
+          { status: 403 }
+        );
+      }
+    }
+
     const keyId = process.env.RAZORPAY_KEY_ID;
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
 

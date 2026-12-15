@@ -3,6 +3,7 @@ import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin"
 import { requireAdminContext } from "@/lib/admin/session";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 import { buildSafeCsv } from "@/lib/security/csv-sanitize";
+import { sanitizePostgrestValue } from "@/lib/security/postgrest";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { recordScanInGoogleSheetAsync } from "@/lib/google-sheets/sync-scan";
 
@@ -90,20 +91,22 @@ export async function GET(request: Request) {
     }
 
     if (search) {
-      const safe = search.replace(/[%_,()]/g, "");
-      const { data: matchedBookings } = await supabase
-        .from("bookings")
-        .select("id")
-        .or(
-          `full_name.ilike.%${safe}%,email.ilike.%${safe}%,mobile_number.ilike.%${safe}%,registration_code.ilike.%${safe}%,enrollment_id.ilike.%${safe}%`
-        )
-        .limit(200);
+      const safe = sanitizePostgrestValue(search);
+      if (safe) {
+        const { data: matchedBookings } = await supabase
+          .from("bookings")
+          .select("id")
+          .or(
+            `full_name.ilike.%${safe}%,email.ilike.%${safe}%,mobile_number.ilike.%${safe}%,registration_code.ilike.%${safe}%,enrollment_id.ilike.%${safe}%`
+          )
+          .limit(200);
 
-      const matchedIds = (matchedBookings || []).map((b: any) => b.id).filter(Boolean);
-      const baseOr = `attendee_name.ilike.%${safe}%,pass_code.ilike.%${safe}%,enrollment_id.ilike.%${safe}%`;
-      passesQuery = passesQuery.or(
-        matchedIds.length > 0 ? `${baseOr},booking_id.in.(${matchedIds.join(",")})` : baseOr
-      );
+        const matchedIds = (matchedBookings || []).map((b: any) => b.id).filter(Boolean);
+        const baseOr = `attendee_name.ilike.%${safe}%,pass_code.ilike.%${safe}%,enrollment_id.ilike.%${safe}%`;
+        passesQuery = passesQuery.or(
+          matchedIds.length > 0 ? `${baseOr},booking_id.in.(${matchedIds.join(",")})` : baseOr
+        );
+      }
     }
 
     const from = (page - 1) * pageSize;

@@ -1,21 +1,26 @@
 import React from "react";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { ChevronLeft, MoreVertical, Mail } from "lucide-react";
 import { Navbar } from "@/components/common/Navbar";
 import { Footer } from "@/components/common/Footer";
 import { DigitalPass } from "@/components/pass/DigitalPass";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { formatEventDate } from "@/lib/event-config";
+import { ADMIN_COOKIE_NAME, getAdminSession } from "@/lib/admin/auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 interface PassPageProps {
   params: Promise<{ passId: string }>;
+  searchParams: Promise<{ token?: string }>;
 }
 
-export default async function PassPage({ params }: PassPageProps) {
+export default async function PassPage({ params, searchParams }: PassPageProps) {
   const { passId } = await params;
+  const { token } = await searchParams;
+  const providedToken = token?.trim() || "";
   const supabase = createAdminClient();
 
   // Query pass by UUID, 64-char qr_token, or pass_code
@@ -32,7 +37,16 @@ export default async function PassPage({ params }: PassPageProps) {
 
   const { data: pass } = await query.maybeSingle();
 
-  if (!pass) {
+  let isAuthorized = true;
+  if (pass && !isUuid && !isQrToken) {
+    const cookieStore = await cookies();
+    const adminSession = await getAdminSession(cookieStore.get(ADMIN_COOKIE_NAME)?.value);
+    const isAdmin = Boolean(adminSession && adminSession.role !== "scanner");
+    const tokenMatches = Boolean(providedToken && pass.qr_token === providedToken);
+    isAuthorized = isAdmin || tokenMatches;
+  }
+
+  if (!pass || !isAuthorized) {
     return (
       <div className="cosmic-bg min-h-screen flex flex-col justify-between">
         <Navbar />

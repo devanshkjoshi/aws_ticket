@@ -13,9 +13,11 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
-  Mail,
-  Upload,
+  Users,
+  MailCheck,
+  Palette,
+  ClipboardCheck,
+  Wrench,
 } from "lucide-react";
 import { Logo } from "../common/Logo";
 import { getCachedAdminIdentity, clearCachedAdminIdentity } from "@/lib/admin/client-auth-cache";
@@ -58,59 +60,32 @@ export const AdminSidebar: React.FC = () => {
 
   const menuItems: MenuGroup[] =
     role === "scanner"
-      ? [{ id: "scanner", label: "QR Scanner", href: "/admin/scanner", icon: QrCode }]
+      ? [{ id: "scanner", label: "Scan QR (Entry · Food · Goodies)", href: "/admin/scanner", icon: QrCode }]
       : [
           { id: "dashboard", label: "Dashboard", href: "/admin", icon: LayoutDashboard },
+          { id: "import", label: "1. Excel / CSV Import", href: "/admin/csv-import", icon: FileSpreadsheet },
+          { id: "sheet-sync", label: "Auto-Sync Google Sheet", href: "/admin/google-forms", icon: MailCheck },
+          { id: "confirm", label: "2. Confirm & Send Mail", href: "/admin/pending-verification", icon: MailCheck },
+          { id: "theme", label: "3. Mail Theme (Admin)", href: "/admin/email-templates", icon: Palette },
+          { id: "scanner", label: "4. Scan QR (Entry · Food · Goodies)", href: "/admin/scanner", icon: QrCode },
+          { id: "entries", label: "Entry · Food · Goodies Log", href: "/admin/entries", icon: ClipboardCheck },
+          { id: "registrations", label: "All Attendees & Mail", href: "/admin/registrations", icon: Users },
           { id: "events", label: "Events", href: "/admin/events", icon: Calendar },
+          { id: "settings", label: "SMTP & Settings", href: "/admin/settings", icon: Settings },
           {
-            id: "registrations",
-            label: "Registrations",
-            icon: ClipboardList,
-            children: [
-              { label: "All Registrations", href: "/admin/registrations" },
-              { label: "Pending Verification", href: "/admin/pending-verification" },
-              { label: "Verified", href: "/admin/verified" },
-              { label: "Rejected", href: "/admin/rejected" },
-              { label: "Approval Queue", href: "/admin/approvals" },
-            ],
-          },
-          {
-            id: "emails",
-            label: "Tickets & Emails",
-            icon: Mail,
+            id: "more",
+            label: "More Tools",
+            icon: Wrench,
             children: [
               { label: "Mail Sent", href: "/admin/mail-sent" },
               { label: "Failed Emails", href: "/admin/failed-emails" },
-              { label: "Email Templates", href: "/admin/email-templates" },
-              { label: "Certificates Studio", href: "/admin/certificates" },
-            ],
-          },
-          {
-            id: "sync",
-            label: "Sync & Import",
-            icon: Upload,
-            children: [
+              { label: "Verified", href: "/admin/verified" },
+              { label: "Rejected", href: "/admin/rejected" },
+              { label: "Approval Queue", href: "/admin/approvals" },
               { label: "Google Forms Sync", href: "/admin/google-forms" },
-              { label: "CSV Import", href: "/admin/csv-import" },
+              { label: "Certificates Studio", href: "/admin/certificates" },
               { label: "Reports & Exports", href: "/admin/reports" },
               { label: "Sales Analytics", href: "/admin/sales" },
-            ],
-          },
-          {
-            id: "scanner",
-            label: "QR Scanner & Entry",
-            icon: QrCode,
-            children: [
-              { label: "Scan QR (Gate)", href: "/admin/scanner" },
-              { label: "Live Entry Data", href: "/admin/entries" },
-            ],
-          },
-          {
-            id: "settings",
-            label: "Settings",
-            icon: Settings,
-            children: [
-              { label: "Admin Settings", href: "/admin/settings" },
               { label: "Audit Logs", href: "/admin/audit-logs" },
             ],
           },

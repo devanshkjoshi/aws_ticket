@@ -1,29 +1,28 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
+import { recordAuditLog } from "@/lib/admin/audit";
 
 export async function POST(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-    const session = await getAdminSession(sessionCookie);
-
-    if (!session || session.role !== "organizer") {
-      return NextResponse.json(
-        { error: "Forbidden. Only event organizers can re-arm or reset passes." },
-        { status: 403 }
-      );
-    }
-
     let body: any = {};
     try {
       body = await request.json();
     } catch {
-      // empty body means reset all
+      // empty body handled below
     }
 
-    const { passCode, enrollmentId } = body || {};
+    const { passCode, enrollmentId, eventId, confirmResetAll } = body || {};
+
+    if (!passCode && !enrollmentId && !eventId && confirmResetAll !== true) {
+      return NextResponse.json(
+        { error: "Provide passCode, enrollmentId, eventId, or confirmResetAll: true to reset passes." },
+        { status: 400 }
+      );
+    }
 
     if (isSupabaseConfigured()) {
       const supabase = createAdminClient();
@@ -40,6 +39,8 @@ export async function POST(request: Request) {
         passQuery = passQuery.eq("pass_code", passCode);
       } else if (enrollmentId) {
         passQuery = passQuery.eq("enrollment_id", enrollmentId);
+      } else if (eventId && eventId !== "ALL") {
+        passQuery = passQuery.eq("event_id", eventId);
       } else {
         passQuery = passQuery.neq("id", "00000000-0000-0000-0000-000000000000");
       }
@@ -54,16 +55,31 @@ export async function POST(request: Request) {
       if (updatedPasses && updatedPasses.length > 0) {
         const passIds = updatedPasses.map((p) => p.id);
         await supabase.from("entry_logs").delete().in("pass_id", passIds);
-      } else if (!passCode && !enrollmentId) {
+      } else if (!passCode && !enrollmentId && !eventId) {
         await supabase.from("entry_logs").delete().neq("id", "00000000-0000-0000-0000-000000000000");
       }
+
+      await recordAuditLog({
+        adminId: auth.ctx.adminId,
+        adminUsername: auth.ctx.username,
+        adminRole: auth.ctx.role,
+        action: "PASS_ENTRY_RESET",
+        entityType: "pass",
+        eventId: eventId && eventId !== "ALL" ? eventId : null,
+        details: {
+          passCode: passCode || null,
+          enrollmentId: enrollmentId || null,
+          resetCount: updatedPasses?.length || 0,
+        },
+        ipAddress: auth.ctx.ipAddress,
+      });
     }
 
     return NextResponse.json({
       success: true,
       message: passCode
         ? `Pass ${passCode} has been re-armed and reset to NOT_ENTERED.`
-        : "All passes re-armed and entry logs cleared.",
+        : "Passes re-armed and entry logs cleared.",
     });
   } catch (err: any) {
     return NextResponse.json(

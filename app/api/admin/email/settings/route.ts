@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { invalidateSmtpCache } from "@/lib/email/smtp";
+import { requireAdminContext } from "@/lib/admin/session";
+import { encryptSecret } from "@/lib/security/crypto";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const supabase = createAdminClient();
     const { data: settings } = await supabase
@@ -33,6 +38,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await request.json();
     const { host, port, secure, username, password, from_name, from_email, reply_to, is_active } = body;
@@ -51,9 +59,9 @@ export async function POST(request: Request) {
       updated_at: new Date().toISOString(),
     };
 
-    // Only update password if a new one is explicitly entered
+    // Only update password if a new one is explicitly entered; encrypt at rest
     if (password && password.trim() && !password.includes("••••")) {
-      updateData.password_encrypted = password.trim();
+      updateData.password_encrypted = encryptSecret(password.trim());
     }
 
     const { data: existing } = await supabase

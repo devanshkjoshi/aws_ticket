@@ -1,28 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
 import { hashPassword } from "@/lib/admin/password";
 
-async function requireOrganizerSession() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-  const session = await getAdminSession(sessionCookie);
-
-  if (!session || session.role !== "organizer") {
-    return null;
-  }
-  return session;
-}
-
 export async function GET(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Forbidden. Organizer privileges required." },
-      { status: 403 }
-    );
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({
@@ -100,13 +83,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Forbidden. Organizer privileges required." },
-      { status: 403 }
-    );
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json(

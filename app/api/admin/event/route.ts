@@ -1,37 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
 import { DEFAULT_EVENT_CONFIG } from "@/lib/event-config";
 import { NO_STORE_HEADERS, revalidateAllEventRoutes } from "@/lib/cache-revalidate";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-async function requireOrganizerSession() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-  const session = await getAdminSession(sessionCookie);
-
-  if (!session || session.role !== "organizer") {
-    return null;
-  }
-  return session;
-}
-
 /**
  * Global Website & Chapter Settings API (`event_settings`).
  * Event-specific fields (dates, venues, pricing, passes, schedules, FAQs, tracks)
  * are managed per-event via `/api/admin/events` in the Events Catalog.
  */
-export async function GET() {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Forbidden. Organizer privileges required." },
-      { status: 403 }
-    );
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({
@@ -84,13 +67,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json(
-      { error: "Forbidden. Organizer privileges required." },
-      { status: 403 }
-    );
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ error: "Database not connected." }, { status: 400 });

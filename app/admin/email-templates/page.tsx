@@ -235,10 +235,10 @@ export default function EmailTemplatesPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-black font-display text-content-primary flex items-center gap-2">
             <FileCode2 className="w-6 h-6 text-accent-primary" />
-            <span>Main Email Template &amp; Default Mail Theme</span>
+            <span>Email Theme &amp; Templates (Admin Only)</span>
           </h1>
           <p className="text-xs text-content-muted mt-0.5">
-            Customize your default branded email theme (header, ticket card, CTA button &amp; footer) and personalized templates while keeping inbox deliverability high.
+            Only admins can customize the email theme (colors, header, ticket card, CTA &amp; footer) and message sent with generated QR tickets.
           </p>
         </div>
 

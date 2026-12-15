@@ -23,6 +23,7 @@ import {
 import { htmlToPlainText } from "./template-engine";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getOrLoadCache, invalidateCache } from "@/lib/cache/ttl-cache";
+import { decryptSecret } from "@/lib/security/crypto";
 
 const SMTP_CONFIG_CACHE_KEY = "smtp:transporter-config";
 let pooledTransporter: { key: string; transporter: nodemailer.Transporter } | null = null;
@@ -121,7 +122,7 @@ export class SmtpEmailProvider implements EmailProvider {
             port,
             secure,
             user: data.username,
-            pass: data.password_encrypted,
+            pass: decryptSecret(data.password_encrypted),
             from: aligned.fromHeader,
             fromEmail: aligned.fromEmail,
             replyTo: aligned.replyToEmail,

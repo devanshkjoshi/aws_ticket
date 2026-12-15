@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import crypto from "crypto";
 import { createAdminClient, isSupabaseConfigured } from "../../../../utils/supabase/admin";
 import { generateQrToken, generatePassCode } from "@/lib/qr/generate-qr";
@@ -11,6 +11,21 @@ import {
 } from "@/lib/validators";
 import { recordScanInGoogleSheet, recordScanInGoogleSheetAsync } from "@/lib/google-sheets/sync-scan";
 import { NO_STORE_HEADERS, revalidateAllEventRoutes } from "@/lib/cache-revalidate";
+import { requireAdminContext } from "@/lib/admin/session";
+import { sanitizePostgrestValue } from "@/lib/security/postgrest";
+import { resolveAppBaseUrl } from "@/lib/url";
+
+function scheduleBackground(task: () => Promise<void> | void): void {
+  try {
+    after(async () => {
+      await task();
+    });
+  } catch {
+    Promise.resolve()
+      .then(task)
+      .catch(() => {});
+  }
+}
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -34,6 +49,9 @@ async function resolveEventInfo(supabase: ReturnType<typeof createAdminClient>, 
 }
 
 export async function GET(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
@@ -79,9 +97,10 @@ export async function GET(request: Request) {
     }
 
     // Search query by name or enrollment ID
-    if (search.trim()) {
+    const safeSearch = sanitizePostgrestValue(search);
+    if (safeSearch) {
       query = query.or(
-        `full_name.ilike.%${search.trim()}%,enrollment_id.ilike.%${search.trim()}%,email.ilike.%${search.trim()}%`
+        `full_name.ilike.%${safeSearch}%,enrollment_id.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`
       );
     }
 
@@ -98,6 +117,9 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
@@ -727,6 +749,9 @@ export async function PATCH(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
@@ -950,9 +975,10 @@ export async function POST(request: Request) {
           .eq("id", activePassType.id);
       }
 
-      // 6. Asynchronous email dispatch
+      // 6. Asynchronous email dispatch via after()
       if (sendEmail && activePass) {
-        (async () => {
+        const baseAppUrlPost = resolveAppBaseUrl(request);
+        scheduleBackground(async () => {
           try {
             const eventDateStr = formatEventDate(evInfo?.event_date).passFormat;
 
@@ -981,13 +1007,6 @@ export async function POST(request: Request) {
               txnId: paymentReference?.trim() || `ADMIN-${activePass.pass_code}`,
             });
 
-            const reqOriginPost = request.headers.get("origin");
-            const baseAppUrlPost = (
-              reqOriginPost && !reqOriginPost.includes("undefined")
-                ? reqOriginPost
-                : process.env.NEXT_PUBLIC_APP_URL || "https://aws-sbg-ljiet.vercel.app"
-            ).replace(/\/+$/, "");
-
             const emailProvider = getEmailProvider();
             await emailProvider.sendPassEmail({
               toEmail: cleanEmail,
@@ -1006,7 +1025,7 @@ export async function POST(request: Request) {
           } catch (emailErr) {
             console.error("Failed to send manual attendee pass email:", emailErr);
           }
-        })();
+        });
       }
     }
 
@@ -1033,6 +1052,9 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(

@@ -63,6 +63,27 @@ export async function POST(request: Request) {
           }
         }
 
+        const rawPayload = (paymentRecord as any).raw_payload || {};
+        if (booking.pass_type_id) {
+          const { data: pt } = await supabase
+            .from("pass_types")
+            .select("sold_count, early_bird_claimed")
+            .eq("id", booking.pass_type_id)
+            .maybeSingle();
+          if (pt) {
+            await supabase
+              .from("pass_types")
+              .update({
+                sold_count: (pt.sold_count || 0) + 1,
+                early_bird_claimed: rawPayload.isEarlyBird
+                  ? (pt.early_bird_claimed || 0) + 1
+                  : (pt.early_bird_claimed || 0),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", booking.pass_type_id);
+          }
+        }
+
         // Check if pass already exists
         const { data: existingPass } = await supabase
           .from("passes")
@@ -74,7 +95,6 @@ export async function POST(request: Request) {
           const passCode = generatePassCode();
           const qrToken = generateQrToken();
 
-          const rawPayload = (paymentRecord as any).raw_payload || {};
           const { data: ptRow } = booking.pass_type_id
             ? await supabase.from("pass_types").select("name").eq("id", booking.pass_type_id).maybeSingle()
             : { data: null };

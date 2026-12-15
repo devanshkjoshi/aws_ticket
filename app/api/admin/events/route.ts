@@ -1,8 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
-import { getEventsList } from "@/lib/event-config";
+import { requireAdminContext } from "@/lib/admin/session";
+import {
+  getEventsList,
+  CLOUDCRAFT_EVENT_SEED,
+  DEFAULT_SCHEDULE,
+  DEFAULT_INCLUSIONS,
+  DEFAULT_FAQS,
+} from "@/lib/event-config";
 import { NO_STORE_HEADERS, revalidateAllEventRoutes } from "@/lib/cache-revalidate";
 import { executeDatabaseCleanup } from "@/lib/services/database-cleanup";
 
@@ -10,16 +15,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-async function requireOrganizerSession() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-  const session = await getAdminSession(sessionCookie);
-  if (!session || session.role !== "organizer") {
-    return null;
-  }
-  return session;
-}
 
 function slugify(text: string): string {
   return text
@@ -29,15 +24,14 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-export async function GET() {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden. Organizer privileges required." }, { status: 403 });
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
+    const events = await getEventsList({ includeAllStatuses: true });
     return NextResponse.json(
-      { success: true, events: [], source: "database_unconfigured" },
+      { success: true, events, source: "defaults" },
       { headers: NO_STORE_HEADERS }
     );
   }
@@ -57,10 +51,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden. Organizer privileges required." }, { status: 403 });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ error: "Database not configured." }, { status: 400 });
@@ -68,6 +60,82 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+
+    if (body?.action === "seed_cloudcraft") {
+      const supabase = createAdminClient();
+      const { data: existing } = await supabase
+        .from("events")
+        .select("*")
+        .eq("slug", CLOUDCRAFT_EVENT_SEED.slug)
+        .maybeSingle();
+
+      if (existing) {
+        return NextResponse.json(
+          { success: true, event: existing, alreadyExists: true },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+
+      await supabase.from("events").update({ is_featured: false }).eq("is_featured", true);
+
+      const { data: seededEvent, error: seedErr } = await supabase
+        .from("events")
+        .insert({
+          slug: CLOUDCRAFT_EVENT_SEED.slug,
+          title: CLOUDCRAFT_EVENT_SEED.title,
+          subtitle: CLOUDCRAFT_EVENT_SEED.subtitle,
+          category: CLOUDCRAFT_EVENT_SEED.category,
+          description: CLOUDCRAFT_EVENT_SEED.description,
+          tagline: CLOUDCRAFT_EVENT_SEED.tagline,
+          eyebrow: CLOUDCRAFT_EVENT_SEED.eyebrow,
+          event_date: CLOUDCRAFT_EVENT_SEED.eventDate,
+          event_time: CLOUDCRAFT_EVENT_SEED.eventTime,
+          venue_name: CLOUDCRAFT_EVENT_SEED.venueName,
+          venue_location: CLOUDCRAFT_EVENT_SEED.venueLocation,
+          venue_map_url: CLOUDCRAFT_EVENT_SEED.venueMapUrl,
+          banner_image_url: CLOUDCRAFT_EVENT_SEED.bannerImageUrl,
+          sales_start_at: CLOUDCRAFT_EVENT_SEED.salesStartAt,
+          sales_end_at: CLOUDCRAFT_EVENT_SEED.salesEndAt,
+          is_sales_active: true,
+          status: "PUBLISHED",
+          is_featured: true,
+          total_capacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+          schedule_json: DEFAULT_SCHEDULE,
+          inclusions_json: DEFAULT_INCLUSIONS,
+          faqs_json: DEFAULT_FAQS,
+          tracks_json: [],
+          offers_json: [],
+          has_food_option: true,
+          food_options_json: CLOUDCRAFT_EVENT_SEED.foodOptions,
+          collect_gender: true,
+          extra_info: CLOUDCRAFT_EVENT_SEED.extraInfo,
+          contact_email: CLOUDCRAFT_EVENT_SEED.contactEmail,
+          contact_instagram: CLOUDCRAFT_EVENT_SEED.contactInstagram,
+        })
+        .select("*")
+        .single();
+
+      if (seedErr || !seededEvent) {
+        throw new Error(seedErr?.message || "Failed to seed CloudCraft event.");
+      }
+
+      await supabase.from("pass_types").insert({
+        event_id: seededEvent.id,
+        name: CLOUDCRAFT_EVENT_SEED.passName,
+        description: CLOUDCRAFT_EVENT_SEED.passDescription,
+        price: CLOUDCRAFT_EVENT_SEED.price,
+        capacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+        sold_count: 0,
+        is_active: true,
+      });
+
+      revalidateAllEventRoutes(CLOUDCRAFT_EVENT_SEED.slug);
+      return NextResponse.json(
+        { success: true, event: seededEvent },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
     const {
       title,
       slug,
@@ -210,10 +278,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden. Organizer privileges required." }, { status: 403 });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ error: "Database not configured." }, { status: 400 });
@@ -221,6 +287,82 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body = await request.json();
+
+    if (body?.action === "seed_cloudcraft") {
+      const supabase = createAdminClient();
+      const { data: existing } = await supabase
+        .from("events")
+        .select("*")
+        .eq("slug", CLOUDCRAFT_EVENT_SEED.slug)
+        .maybeSingle();
+
+      if (existing) {
+        return NextResponse.json(
+          { success: true, event: existing, alreadyExists: true },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+
+      await supabase.from("events").update({ is_featured: false }).eq("is_featured", true);
+
+      const { data: seededEvent, error: seedErr } = await supabase
+        .from("events")
+        .insert({
+          slug: CLOUDCRAFT_EVENT_SEED.slug,
+          title: CLOUDCRAFT_EVENT_SEED.title,
+          subtitle: CLOUDCRAFT_EVENT_SEED.subtitle,
+          category: CLOUDCRAFT_EVENT_SEED.category,
+          description: CLOUDCRAFT_EVENT_SEED.description,
+          tagline: CLOUDCRAFT_EVENT_SEED.tagline,
+          eyebrow: CLOUDCRAFT_EVENT_SEED.eyebrow,
+          event_date: CLOUDCRAFT_EVENT_SEED.eventDate,
+          event_time: CLOUDCRAFT_EVENT_SEED.eventTime,
+          venue_name: CLOUDCRAFT_EVENT_SEED.venueName,
+          venue_location: CLOUDCRAFT_EVENT_SEED.venueLocation,
+          venue_map_url: CLOUDCRAFT_EVENT_SEED.venueMapUrl,
+          banner_image_url: CLOUDCRAFT_EVENT_SEED.bannerImageUrl,
+          sales_start_at: CLOUDCRAFT_EVENT_SEED.salesStartAt,
+          sales_end_at: CLOUDCRAFT_EVENT_SEED.salesEndAt,
+          is_sales_active: true,
+          status: "PUBLISHED",
+          is_featured: true,
+          total_capacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+          schedule_json: DEFAULT_SCHEDULE,
+          inclusions_json: DEFAULT_INCLUSIONS,
+          faqs_json: DEFAULT_FAQS,
+          tracks_json: [],
+          offers_json: [],
+          has_food_option: true,
+          food_options_json: CLOUDCRAFT_EVENT_SEED.foodOptions,
+          collect_gender: true,
+          extra_info: CLOUDCRAFT_EVENT_SEED.extraInfo,
+          contact_email: CLOUDCRAFT_EVENT_SEED.contactEmail,
+          contact_instagram: CLOUDCRAFT_EVENT_SEED.contactInstagram,
+        })
+        .select("*")
+        .single();
+
+      if (seedErr || !seededEvent) {
+        throw new Error(seedErr?.message || "Failed to seed CloudCraft event.");
+      }
+
+      await supabase.from("pass_types").insert({
+        event_id: seededEvent.id,
+        name: CLOUDCRAFT_EVENT_SEED.passName,
+        description: CLOUDCRAFT_EVENT_SEED.passDescription,
+        price: CLOUDCRAFT_EVENT_SEED.price,
+        capacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+        sold_count: 0,
+        is_active: true,
+      });
+
+      revalidateAllEventRoutes(CLOUDCRAFT_EVENT_SEED.slug);
+      return NextResponse.json(
+        { success: true, event: seededEvent },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
     const {
       id,
       title,
@@ -397,10 +539,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden. Organizer privileges required." }, { status: 403 });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ error: "Database not configured." }, { status: 400 });

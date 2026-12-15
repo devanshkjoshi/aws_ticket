@@ -86,13 +86,6 @@ export async function POST(request: Request) {
       { onConflict: "user_id" }
     );
 
-    // Link any previous guest bookings made with the same email
-    await supabase
-      .from("bookings")
-      .update({ user_id: userRes.user.id })
-      .is("user_id", null)
-      .ilike("email", cleanEmail);
-
     return NextResponse.json(
       {
         success: true,

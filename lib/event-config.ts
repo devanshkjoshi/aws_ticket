@@ -1,6 +1,14 @@
 import { unstable_cache } from "next/cache";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { DESIGN_TOKENS } from "@/lib/design-tokens";
+import {
+  CLOUDCRAFT_EVENT_SEED,
+  CLOUDCRAFT_DEFAULT_SCHEDULE,
+  CLOUDCRAFT_DEFAULT_FAQS,
+  CLOUDCRAFT_DEFAULT_INCLUSIONS,
+} from "@/lib/cloudcraft-seed";
+
+export { CLOUDCRAFT_EVENT_SEED };
 
 const EVENTS_CACHE_TAG = "events-catalog";
 
@@ -611,119 +619,126 @@ function mapDbEventToItem(
   };
 }
 
-export const DEFAULT_SCHEDULE: ScheduleItem[] = [
+export const DEFAULT_SCHEDULE: ScheduleItem[] = CLOUDCRAFT_DEFAULT_SCHEDULE;
+
+export const DEFAULT_FAQS: FaqItem[] = CLOUDCRAFT_DEFAULT_FAQS;
+
+export const DEFAULT_INCLUSIONS: InclusionItem[] = CLOUDCRAFT_DEFAULT_INCLUSIONS;
+
+export const DEFAULT_AWS_EVENTS: AwsEventItem[] = [
   {
-    time: "09:00 AM",
-    title: "Cloud Ignite — AWS Builder Check-In & Keynote",
-    desc: "Flagship AWS Student Builder Group session on cloud-native architectures and AWS careers.",
-    track: "Cloud Ignite",
-    awsService: "AWS Well-Architected · EC2",
-    level: "All Levels",
-  },
-  {
-    time: "10:15 AM",
-    title: "AWS Certification Roadmap & Study Jam",
-    desc: "Clear path to AWS Cloud Practitioner & Solutions Architect Associate with practice labs.",
-    track: "AWS Certification",
-    awsService: "AWS Training & Certification",
-    level: "Foundational",
-  },
-  {
-    time: "11:30 AM",
-    title: "Netflix N Build — Streaming & Serverless on AWS",
-    desc: "Hands-on architecture deep dive building media & API workflows with AWS Lambda, S3 & CloudFront.",
-    track: "Netflix N Build",
-    awsService: "AWS Lambda · S3 · CloudFront",
-    level: "Level 200",
-  },
-  {
-    time: "12:45 PM",
-    title: "Generative AI with Amazon Bedrock",
-    desc: "Build RAG pipelines and autonomous builder agents using Amazon Bedrock & Knowledge Bases.",
-    track: "GenAI & Serverless",
-    awsService: "Amazon Bedrock · EventBridge",
-    level: "Level 300",
+    id: CLOUDCRAFT_EVENT_SEED.id,
+    slug: CLOUDCRAFT_EVENT_SEED.slug,
+    title: CLOUDCRAFT_EVENT_SEED.title,
+    subtitle: CLOUDCRAFT_EVENT_SEED.subtitle,
+    category: CLOUDCRAFT_EVENT_SEED.category,
+    description: CLOUDCRAFT_EVENT_SEED.description,
+    tagline: CLOUDCRAFT_EVENT_SEED.tagline,
+    eyebrow: CLOUDCRAFT_EVENT_SEED.eyebrow,
+    eventDate: CLOUDCRAFT_EVENT_SEED.eventDate,
+    eventTime: CLOUDCRAFT_EVENT_SEED.eventTime,
+    venueName: CLOUDCRAFT_EVENT_SEED.venueName,
+    venueLocation: CLOUDCRAFT_EVENT_SEED.venueLocation,
+    venueMapUrl: CLOUDCRAFT_EVENT_SEED.venueMapUrl,
+    bannerImageUrl: CLOUDCRAFT_EVENT_SEED.bannerImageUrl,
+    salesStartAt: CLOUDCRAFT_EVENT_SEED.salesStartAt,
+    salesEndAt: CLOUDCRAFT_EVENT_SEED.salesEndAt,
+    isSalesActive: true,
+    status: "PUBLISHED",
+    isFeatured: true,
+    totalCapacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+    soldCount: 0,
+    availablePasses: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+    lowestPrice: CLOUDCRAFT_EVENT_SEED.price,
+    passTypes: [
+      {
+        id: "cloudcraft-workshop-pass",
+        eventId: CLOUDCRAFT_EVENT_SEED.id,
+        name: CLOUDCRAFT_EVENT_SEED.passName,
+        description: CLOUDCRAFT_EVENT_SEED.passDescription,
+        price: CLOUDCRAFT_EVENT_SEED.price,
+        effectivePrice: CLOUDCRAFT_EVENT_SEED.price,
+        capacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+        soldCount: 0,
+        remaining: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+        isActive: true,
+        salesStatus: "OPEN",
+      },
+    ],
+    schedule: DEFAULT_SCHEDULE,
+    faqs: DEFAULT_FAQS,
+    inclusions: DEFAULT_INCLUSIONS,
+    tracks: [],
+    hasFoodOption: true,
+    foodOptions: ["Regular", "Jain"],
+    collectGender: true,
+    customFields: [],
+    formConfig: DEFAULT_BOOKING_FORM_CONFIG,
+    offers: [],
+    extraInfo: CLOUDCRAFT_EVENT_SEED.extraInfo,
+    contactEmail: CLOUDCRAFT_EVENT_SEED.contactEmail,
+    contactPhone: "",
+    contactInstagram: CLOUDCRAFT_EVENT_SEED.contactInstagram,
+    convenienceFee: 0,
+    taxRatePercent: 0,
+    taxLabel: "GST",
+    taxApplyOn: "TICKET_AND_FEE",
+    formattedDate: formatEventDate(CLOUDCRAFT_EVENT_SEED.eventDate),
+    countdownTarget: computeCountdownTarget(
+      CLOUDCRAFT_EVENT_SEED.eventDate,
+      CLOUDCRAFT_EVENT_SEED.eventTime
+    ),
   },
 ];
-
-export const DEFAULT_FAQS: FaqItem[] = [
-  {
-    q: "Who can attend AWS Student Builder Group events?",
-    a: "Students, cloud engineers, developers, DevOps practitioners, and tech enthusiasts interested in Amazon Web Services (AWS) are welcome to attend.",
-  },
-  {
-    q: "Can I register for multiple AWS events?",
-    a: "Yes! Each event issues its own dedicated digital QR pass and PDF ticket. You can register for as many upcoming AWS sessions as you like.",
-  },
-  {
-    q: "Will there be ID verification at the check-in desk?",
-    a: "Yes. Please bring your digital QR pass (on phone or printed) along with a valid college or government photo ID at the registration counter.",
-  },
-  {
-    q: "Do I need an active AWS account for hands-on labs or GameDay?",
-    a: "No personal billing account is required. Temporary AWS sandbox environments are provisioned for attendees during AWS GameDay and guided workshops.",
-  },
-  {
-    q: "Can I get a refund or transfer my AWS event pass?",
-    a: "Passes are non-refundable and tied to your registration ID and email. If an event schedule is updated, your pass remains valid automatically.",
-  },
-];
-
-export const DEFAULT_INCLUSIONS: InclusionItem[] = [
-  { title: "AWS Keynotes", subtitle: "Cloud & GenAI", icon: "Cloud" },
-  { title: "Hands-On Labs", subtitle: "Bedrock & Lambda", icon: "Terminal" },
-  { title: "AWS GameDay", subtitle: "Live challenge", icon: "Cpu" },
-  { title: "Swag & Meals", subtitle: "Lunch & goodies", icon: "Utensils" },
-];
-
-export const DEFAULT_AWS_EVENTS: AwsEventItem[] = [];
 
 export const DEFAULT_EVENT_CONFIG: EventConfig = {
   eventName: DESIGN_TOKENS.event.name,
-  edition: DESIGN_TOKENS.event.edition,
-  tagline: DESIGN_TOKENS.event.tagline,
-  eyebrow: DESIGN_TOKENS.event.eyebrow,
-  eventDate: "2026-12-20",
-  eventTime: DESIGN_TOKENS.event.defaultTime,
-  venueName: DESIGN_TOKENS.event.defaultVenue,
-  venueLocation: "Ahmedabad",
-  venueMapUrl: "https://maps.google.com",
-  bannerImageUrl: "/assets/aws-banner.svg",
-  contactEmail: "aws.sbg.ljiet@gmail.com",
+  edition: CLOUDCRAFT_EVENT_SEED.title,
+  tagline: CLOUDCRAFT_EVENT_SEED.tagline,
+  eyebrow: CLOUDCRAFT_EVENT_SEED.eyebrow,
+  eventDate: CLOUDCRAFT_EVENT_SEED.eventDate,
+  eventTime: CLOUDCRAFT_EVENT_SEED.eventTime,
+  venueName: CLOUDCRAFT_EVENT_SEED.venueName,
+  venueLocation: CLOUDCRAFT_EVENT_SEED.venueLocation,
+  venueMapUrl: CLOUDCRAFT_EVENT_SEED.venueMapUrl,
+  bannerImageUrl: CLOUDCRAFT_EVENT_SEED.bannerImageUrl,
+  contactEmail: CLOUDCRAFT_EVENT_SEED.contactEmail,
   contactPhone: "",
-  contactInstagram: "@aws_sbg_ljiet",
-  salesStartAt: "2026-11-01T00:00:00+05:30",
-  salesEndAt: "2026-12-20T09:00:00+05:30",
+  contactInstagram: CLOUDCRAFT_EVENT_SEED.contactInstagram,
+  salesStartAt: CLOUDCRAFT_EVENT_SEED.salesStartAt,
+  salesEndAt: CLOUDCRAFT_EVENT_SEED.salesEndAt,
   isSalesActive: true,
-  totalCapacity: DESIGN_TOKENS.event.maxCapacity,
-  price: 249,
-  passName: "Builder Pass",
-  passDescription:
-    "Access to Cloud Ignite keynotes, architecture labs, lunch & AWS swag.",
+  totalCapacity: CLOUDCRAFT_EVENT_SEED.totalCapacity,
+  price: CLOUDCRAFT_EVENT_SEED.price,
+  passName: CLOUDCRAFT_EVENT_SEED.passName,
+  passDescription: CLOUDCRAFT_EVENT_SEED.passDescription,
   soldCount: 0,
-  availablePasses: DESIGN_TOKENS.event.maxCapacity,
+  availablePasses: CLOUDCRAFT_EVENT_SEED.totalCapacity,
   earlyBird: {
-    enabled: true,
-    earlyBirdPrice: 249,
-    regularPrice: 399,
-    discountAmount: 150,
-    slots: 100,
+    enabled: false,
+    earlyBirdPrice: CLOUDCRAFT_EVENT_SEED.price,
+    regularPrice: CLOUDCRAFT_EVENT_SEED.price,
+    discountAmount: 0,
+    slots: 0,
     claimed: 0,
-    remainingSlots: 100,
-    deadline: "2026-12-16T23:59:59+05:30",
-    isActive: true,
-    badgeText: "⚡ EARLY BIRD · SAVE ₹150",
+    remainingSlots: 0,
+    deadline: CLOUDCRAFT_EVENT_SEED.salesEndAt,
+    isActive: false,
+    badgeText: "",
   },
   schedule: DEFAULT_SCHEDULE,
   faqs: DEFAULT_FAQS,
   inclusions: DEFAULT_INCLUSIONS,
-  formattedDate: formatEventDate("2026-12-20"),
-  countdownTarget: computeCountdownTarget("2026-12-20", "9:00 AM Onwards"),
+  formattedDate: formatEventDate(CLOUDCRAFT_EVENT_SEED.eventDate),
+  countdownTarget: computeCountdownTarget(
+    CLOUDCRAFT_EVENT_SEED.eventDate,
+    CLOUDCRAFT_EVENT_SEED.eventTime
+  ),
 };
 
 async function queryEventsFromDb(includeAllStatuses: boolean): Promise<AwsEventItem[]> {
   if (!isSupabaseConfigured()) {
-    return [];
+    return DEFAULT_AWS_EVENTS;
   }
 
   try {

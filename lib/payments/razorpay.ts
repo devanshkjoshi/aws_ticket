@@ -86,10 +86,20 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       };
     }
 
-    // 2. Query Razorpay API to confirm payment capture status
+    // 2. Query Razorpay API to confirm payment capture status and order match
     if (this.client) {
       try {
         const paymentDetails = await this.client.payments.fetch(paymentId);
+        if (paymentDetails.order_id && paymentDetails.order_id !== orderId) {
+          return {
+            verified: false,
+            orderId,
+            paymentId,
+            status: "FAILED",
+            errorMessage: "Payment order ID mismatch.",
+          };
+        }
+
         const isCapturedOrAuthorized =
           paymentDetails.status === "captured" || paymentDetails.status === "authorized";
 
@@ -113,13 +123,12 @@ export class RazorpayPaymentProvider implements PaymentProvider {
           method: paymentDetails.method,
         };
       } catch (err: any) {
-        // If fetch fails but signature matched
         return {
-          verified: true,
+          verified: false,
           orderId,
           paymentId,
-          status: "SUCCESS",
-          errorMessage: `Signature matched, but failed to fetch payment info: ${err.message}`,
+          status: "FAILED",
+          errorMessage: `Failed to confirm payment status with Razorpay: ${err.message}`,
         };
       }
     }

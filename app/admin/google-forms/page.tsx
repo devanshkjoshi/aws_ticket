@@ -32,13 +32,14 @@ export default function GoogleFormsIntegrationPage() {
     name: "",
     googleFormId: "",
     googleFormUrl: "",
-    defaultPassCategory: "Builder Pass",
-    defaultAmount: 0,
+    defaultPassCategory: "Workshop Pass",
+    defaultAmount: 99,
   });
   const [creating, setCreating] = useState(false);
 
   // Script / Manual Sync / Field Mapping modal
   const [scriptModalForm, setScriptModalForm] = useState<any | null>(null);
+  const [scriptTab, setScriptTab] = useState<"sheet" | "form">("sheet");
   const [mappingModalForm, setMappingModalForm] = useState<any | null>(null);
   const [mappingJson, setMappingJson] = useState<string>("{}");
   const [savingMapping, setSavingMapping] = useState(false);
@@ -177,21 +178,40 @@ export default function GoogleFormsIntegrationPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-black font-display text-content-primary flex items-center gap-2">
             <FileSpreadsheet className="w-6 h-6 text-accent-primary" />
-            <span>Google Forms Integration</span>
+            <span>Google Sheet &amp; Form Auto-Sync</span>
           </h1>
           <p className="text-xs text-content-muted mt-0.5">
-            Connect multiple Google Forms to events via authenticated Apps Script webhooks with automatic deduplication and manual sync backup.
+            When someone fills your Google Form, new rows enter Pending Confirmation automatically (private sheets supported via Apps Script).
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddForm(true);
+              setNewForm((p) => ({
+                ...p,
+                name: p.name || "CloudCraft – AWS Hands-On Workshop Sheet",
+                googleFormId:
+                  "https://docs.google.com/spreadsheets/d/1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c/edit?resourcekey=&gid=721793727#gid=721793727",
+                googleFormUrl:
+                  "https://docs.google.com/spreadsheets/d/1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c/edit?resourcekey=&gid=721793727#gid=721793727",
+                defaultPassCategory: "Workshop Pass",
+                defaultAmount: 99,
+              }));
+            }}
+            className="px-3.5 py-2 rounded-input bg-white border border-accent-primary text-[#B45309] text-xs font-bold"
+          >
+            Prefill CloudCraft Sheet
+          </button>
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
             className="px-4 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            <span>Connect Google Form</span>
+            <span>Connect Sheet / Form</span>
           </button>
           <button
             type="button"
@@ -264,13 +284,13 @@ export default function GoogleFormsIntegrationPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-content-secondary mb-1">Google Form ID *</label>
+              <label className="block text-[11px] font-bold text-content-secondary mb-1">Google Sheet / Form URL or ID *</label>
               <input
                 type="text"
                 required
                 value={newForm.googleFormId}
                 onChange={(e) => setNewForm((p) => ({ ...p, googleFormId: e.target.value }))}
-                placeholder="From form URL (/d/<FORM_ID>/edit)"
+                placeholder="Paste full Google Sheet URL or Form ID"
                 className="w-full px-3 py-2 rounded-input border border-border-default text-xs font-mono"
               />
             </div>
@@ -504,12 +524,48 @@ export default function GoogleFormsIntegrationPage() {
               </button>
             </div>
 
+            <div className="flex items-center gap-2 border-b border-border-subtle pb-2">
+              <button
+                type="button"
+                onClick={() => setScriptTab("sheet")}
+                className={`px-3 py-1.5 rounded-input text-xs font-bold ${
+                  scriptTab === "sheet"
+                    ? "bg-accent-primary text-[#16191F]"
+                    : "bg-bg-secondary text-content-secondary"
+                }`}
+              >
+                Google Sheet Script (Extensions &rarr; Apps Script)
+              </button>
+              <button
+                type="button"
+                onClick={() => setScriptTab("form")}
+                className={`px-3 py-1.5 rounded-input text-xs font-bold ${
+                  scriptTab === "form"
+                    ? "bg-accent-primary text-[#16191F]"
+                    : "bg-bg-secondary text-content-secondary"
+                }`}
+              >
+                Google Form Script
+              </button>
+            </div>
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-content-primary">Copy into Google Form &rarr; Script Editor:</span>
+                <span className="font-bold text-content-primary">
+                  {scriptTab === "sheet"
+                    ? "Open your Google Sheet -> Extensions -> Apps Script, paste, then Run setupSheetTrigger():"
+                    : "Copy into Google Form -> Script Editor, then Run setupTrigger():"}
+                </span>
                 <button
                   type="button"
-                  onClick={() => copyText("script", scriptModalForm.appsScript)}
+                  onClick={() =>
+                    copyText(
+                      "script",
+                      scriptTab === "sheet" && scriptModalForm.sheetAppsScript
+                        ? scriptModalForm.sheetAppsScript
+                        : scriptModalForm.appsScript
+                    )
+                  }
                   className="px-3 py-1 rounded bg-accent-primary text-[#16191F] font-bold inline-flex items-center gap-1"
                 >
                   {copiedKey === "script" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
@@ -517,7 +573,9 @@ export default function GoogleFormsIntegrationPage() {
                 </button>
               </div>
               <pre className="p-4 rounded-input bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto max-h-80">
-                {scriptModalForm.appsScript}
+                {scriptTab === "sheet" && scriptModalForm.sheetAppsScript
+                  ? scriptModalForm.sheetAppsScript
+                  : scriptModalForm.appsScript}
               </pre>
             </div>
           </div>

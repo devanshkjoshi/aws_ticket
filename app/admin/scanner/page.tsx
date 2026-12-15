@@ -54,7 +54,7 @@ function playScannerTone(kind: "SUCCESS" | "WARN") {
 }
 
 export default function AdminScannerPage() {
-  const [role, setRole] = useState<"organizer" | "scanner" | null>(null);
+  const [role, setRole] = useState<"super_admin" | "organizer" | "scanner" | null>(null);
   const [eventsList, setEventsList] = useState<Array<{ id: string; title: string; isFeatured?: boolean }>>([]);
   const [activeEventId, setActiveEventId] = useState<string>("");
   const [autoGoodies, setAutoGoodies] = useState<boolean>(false);
@@ -457,7 +457,7 @@ export default function AdminScannerPage() {
         }}
         onScanNext={handleScanNext}
         onToggleCounter={handleToggleCounter}
-        onResetPass={role === "organizer" ? handleResetSinglePass : undefined}
+        onResetPass={role === "organizer" || role === "super_admin" ? handleResetSinglePass : undefined}
       />
     </div>
   );

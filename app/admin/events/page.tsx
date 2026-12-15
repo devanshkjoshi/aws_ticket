@@ -170,6 +170,31 @@ export default function AdminEventsManagerPage() {
     }
   };
 
+  const handleSeedCloudCraft = async () => {
+    setFeedback(null);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "seed_cloudcraft" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load CloudCraft Workshop.");
+      setFeedback({
+        type: "success",
+        text: data.alreadyExists
+          ? "CloudCraft – AWS Hands-On Workshop already exists in your database."
+          : "CloudCraft – AWS Hands-On Workshop (20 Dec 2026) created and published!",
+      });
+      await fetchEvents();
+    } catch (err: any) {
+      setFeedback({ type: "error", text: err.message });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -183,7 +208,17 @@ export default function AdminEventsManagerPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {source === "database" && !events.some((e) => e.slug === "cloudcraft-aws-hands-on-workshop") && (
+            <button
+              type="button"
+              onClick={handleSeedCloudCraft}
+              disabled={isSubmitting}
+              className="px-3 py-2 rounded-input bg-white border border-accent-primary text-xs font-bold text-[#B45309] hover:bg-accent-primary-soft/50 transition-colors disabled:opacity-50"
+            >
+              Load CloudCraft Workshop
+            </button>
+          )}
           <button
             type="button"
             onClick={fetchEvents}

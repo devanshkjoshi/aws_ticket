@@ -6,19 +6,14 @@ import { generateRegistrationCode } from "@/lib/services/registration-ingest";
 import { verifyAndSendTicket } from "@/lib/services/registration-workflow";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { validateIndianMobileNumber } from "@/lib/validators";
+import { sanitizePostgrestValue } from "@/lib/security/postgrest";
+import { resolveAppBaseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 function resolveBaseUrl(request: Request): string {
-  const origin = request.headers.get("origin");
-  if (origin && !origin.includes("undefined")) return origin.replace(/\/+$/, "");
-  const host = request.headers.get("host");
-  if (host) {
-    const proto = request.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
-    return `${proto}://${host}`;
-  }
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://tempdemodevansh.vercel.app").replace(/\/+$/, "");
+  return resolveAppBaseUrl(request);
 }
 
 export async function GET(request: Request) {
@@ -108,10 +103,12 @@ export async function GET(request: Request) {
     }
 
     if (search) {
-      const safeSearch = search.replace(/[%_]/g, "");
-      query = query.or(
-        `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,enrollment_id.ilike.%${safeSearch}%,registration_code.ilike.%${safeSearch}%,upi_transaction_id.ilike.%${safeSearch}%,mobile_number.ilike.%${safeSearch}%`
-      );
+      const safeSearch = sanitizePostgrestValue(search);
+      if (safeSearch) {
+        query = query.or(
+          `full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%,enrollment_id.ilike.%${safeSearch}%,registration_code.ilike.%${safeSearch}%,upi_transaction_id.ilike.%${safeSearch}%,mobile_number.ilike.%${safeSearch}%`
+        );
+      }
     }
 
     const { data, count, error } = await query.range(from, to);

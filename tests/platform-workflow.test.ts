@@ -12,10 +12,18 @@ import { checkRateLimit } from "../lib/security/rate-limit";
 import { renderEmailTemplate, DEFAULT_TICKET_CONFIRMATION_TEMPLATE, htmlToPlainText } from "../lib/email/template-engine";
 import { EMAIL_THEME_PRESETS } from "../lib/email/theme";
 import { sanitizeDisplayName, buildAlignedFromHeader } from "../lib/email/smtp";
-import { generateGoogleAppsScriptSnippet } from "../lib/services/google-apps-script";
+import {
+  generateGoogleAppsScriptSnippet,
+  generateGoogleSheetAppsScriptSnippet,
+} from "../lib/services/google-apps-script";
+import { parseGoogleSheetUrl, extractGoogleSourceId } from "../lib/services/google-sheet";
+import { createLocalDbClient } from "../lib/local-db/client";
 import { extractRegistrationFields } from "../lib/services/registration-ingest";
 import { suggestColumnMapping, generateCsvTemplateString } from "../lib/services/csv-import";
-import { signAdminSession, getAdminSession } from "../lib/admin/auth";
+import { parseExcelBufferToCsv, generateExcelTemplateBuffer } from "../lib/services/excel-parser";
+import { signAdminSession, getAdminSession, validateCredentials } from "../lib/admin/auth";
+import { encryptSecret, decryptSecret } from "../lib/security/crypto";
+import { sanitizePostgrestValue } from "../lib/security/postgrest";
 import { generateQrToken } from "../lib/qr/generate-qr";
 import { buildOpaqueQrPayload } from "../lib/qr/payload";
 import { generatePassPdf } from "../lib/pdf/generate-pass-pdf";
@@ -137,6 +145,20 @@ describe("Dynamic Form & CSV Field Mapping", () => {
     assert.equal(suggestion["Pass Type"], "passCategory");
   });
 
+  it("generates and parses an Excel (.xlsx) workbook into normalized CSV rows", async () => {
+    const xlsxBuf = await generateExcelTemplateBuffer();
+    assert.ok(Buffer.isBuffer(xlsxBuf));
+    assert.ok(xlsxBuf.length > 1000);
+
+    const csvText = await parseExcelBufferToCsv(xlsxBuf);
+    const { headers, rows } = parseCsvContent(csvText);
+    assert.ok(headers.includes("Full Name"));
+    assert.ok(headers.includes("Email Address"));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0][0], "Riya Patel");
+    assert.equal(rows[0][1], "riya.patel@ljku.edu.in");
+  });
+
   it("generates Google Apps Script with webhook URL, form ID, and HMAC signing", () => {
     const script = generateGoogleAppsScriptSnippet({
       webhookUrl: "https://example.com/api/webhooks/google-forms",
@@ -146,6 +168,32 @@ describe("Dynamic Form & CSV Field Mapping", () => {
     assert.ok(script.includes("1FAIpQLSfTestFormId"));
     assert.ok(script.includes("computeHmacSha256Signature"));
     assert.ok(script.includes("syncAllResponses"));
+  });
+
+  it("parses Google Sheets URLs safely and generates Sheet onFormSubmit Apps Script", () => {
+    const url =
+      "https://docs.google.com/spreadsheets/d/1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c/edit?resourcekey=&gid=721793727#gid=721793727";
+    const parsed = parseGoogleSheetUrl(url);
+    assert.ok(parsed);
+    assert.equal(parsed.spreadsheetId, "1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c");
+    assert.equal(parsed.gid, "721793727");
+    assert.equal(parseGoogleSheetUrl("https://evil.example.com/spreadsheets/d/1234567890"), null);
+
+    const extracted = extractGoogleSourceId(url);
+    assert.equal(extracted?.id, "1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c");
+    assert.equal(extracted?.kind, "sheet");
+
+    const sheetScript = generateGoogleSheetAppsScriptSnippet({
+      webhookUrl: "https://example.com/api/webhooks/google-forms",
+      spreadsheetId: parsed.spreadsheetId,
+      sheetGid: parsed.gid,
+      webhookSecret: "whsec_sheet_123",
+    });
+    assert.ok(sheetScript.includes("setupSheetTrigger"));
+    assert.ok(sheetScript.includes("onSheetFormSubmit"));
+    assert.ok(sheetScript.includes("syncAllSheetRows"));
+    assert.ok(sheetScript.includes("721793727"));
+    assert.ok(sheetScript.includes("1r-iG7AweYvxHsn9SA9szL4jd4rJH-tjwuie78afmn9c"));
   });
 });
 
@@ -251,6 +299,88 @@ describe("Admin RBAC Session & Non-Guessable Ticket PDF Generation", () => {
 
     const tampered = token.slice(0, -4) + "AAAA";
     assert.equal(await getAdminSession(tampered), null);
+
+    // Rejects legacy hardcoded default passwords when env vars are unset
+    const prevAdminPass = process.env.ADMIN_PASSWORD;
+    const prevScannerPass = process.env.SCANNER_PASSWORD;
+    delete process.env.ADMIN_PASSWORD;
+    delete process.env.SCANNER_PASSWORD;
+    try {
+      assert.equal(await validateCredentials("admin", "awssbg2026"), null);
+      assert.equal(await validateCredentials("scanner", "gate2026"), null);
+    } finally {
+      if (prevAdminPass !== undefined) process.env.ADMIN_PASSWORD = prevAdminPass;
+      if (prevScannerPass !== undefined) process.env.SCANNER_PASSWORD = prevScannerPass;
+    }
+  });
+
+  it("encrypts and decrypts secrets with AES-256-GCM and sanitizes PostgREST filter values", () => {
+    const prevSecret = process.env.ADMIN_SESSION_SECRET;
+    process.env.ADMIN_SESSION_SECRET = "unit_test_secret_key_for_encryption_32bytes";
+    try {
+      const cipher = encryptSecret("my-smtp-app-password");
+      assert.ok(cipher.startsWith("enc:v1:"));
+      assert.notEqual(cipher, "my-smtp-app-password");
+      assert.equal(decryptSecret(cipher), "my-smtp-app-password");
+      assert.equal(decryptSecret("legacy-plaintext"), "legacy-plaintext");
+    } finally {
+      if (prevSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+      else process.env.ADMIN_SESSION_SECRET = prevSecret;
+    }
+
+    assert.equal(sanitizePostgrestValue("test,id.eq.1()"), "testid.eq.1");
+  });
+
+  it("seeds CloudCraft event + 5 pending attendees in local JSON DB and supports atomic QR entry RPC", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tmpFile = path.join(os.tmpdir(), `aws-sbg-local-test-${Date.now()}.json`);
+    try {
+      const db = createLocalDbClient(tmpFile);
+      const { data: bookings, count } = await db
+        .from("bookings")
+        .select("*, events(id, title)", { count: "exact" })
+        .eq("payment_status", "PENDING_VERIFICATION");
+
+      assert.equal(count, 5);
+      assert.equal(bookings.length, 5);
+      assert.equal(bookings[0].events.title, "CloudCraft – AWS Hands-On Workshop");
+
+      const qrToken = generateQrToken();
+      const { data: pass } = await db
+        .from("passes")
+        .insert({
+          booking_id: bookings[0].id,
+          event_id: bookings[0].event_id,
+          event_title: bookings[0].events.title,
+          pass_code: "AWS26-LOCAL1",
+          qr_token: qrToken,
+          attendee_name: bookings[0].full_name,
+          enrollment_id: bookings[0].enrollment_id,
+          pass_type_name: "Workshop Pass",
+          status: "ACTIVE",
+          entry_status: "NOT_ENTERED",
+        })
+        .select("*")
+        .single();
+
+      assert.equal(pass.pass_code, "AWS26-LOCAL1");
+
+      const firstScan = await db.rpc("verify_and_mark_entry", {
+        p_qr_token: qrToken,
+        p_event_id: bookings[0].event_id,
+      });
+      assert.equal(firstScan.data.status, "SUCCESS");
+
+      const secondScan = await db.rpc("verify_and_mark_entry", {
+        p_qr_token: qrToken,
+        p_event_id: bookings[0].event_id,
+      });
+      assert.equal(secondScan.data.status, "ALREADY_USED");
+    } finally {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    }
   });
 
   it("generates unique non-guessable QR tokens, ticket codes, and valid PDF buffers", async () => {

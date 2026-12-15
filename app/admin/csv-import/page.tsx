@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Upload,
   Download,
@@ -12,11 +13,13 @@ import {
   ArrowRight,
   History,
   RefreshCw,
+  SlidersHorizontal,
+  MailCheck,
 } from "lucide-react";
 
-type WizardStep = "upload" | "map" | "preview" | "results";
+type WizardStep = "upload" | "preview" | "results";
 
-export default function CsvImportPage() {
+export default function ExcelCsvImportPage() {
   const [eventsList, setEventsList] = useState<Array<{ id: string; title: string }>>([]);
   const [systemFields, setSystemFields] = useState<Array<{ key: string; label: string; required: boolean }>>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -24,12 +27,15 @@ export default function CsvImportPage() {
 
   const [step, setStep] = useState<WizardStep>("upload");
   const [eventId, setEventId] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sheetUrl, setSheetUrl] = useState("");
+  const [activeSheetUrl, setActiveSheetUrl] = useState("");
   const [filename, setFilename] = useState("");
-  const [csvText, setCsvText] = useState("");
   const [dragActive, setDragActive] = useState(false);
 
   const [headers, setHeaders] = useState<string[]>([]);
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
+  const [showMapping, setShowMapping] = useState(false);
   const [preview, setPreview] = useState<any>(null);
   const [importMode, setImportMode] = useState<"ADD_NEW" | "SKIP_DUPLICATES" | "IMPORT_VALID">("SKIP_DUPLICATES");
   const [allowSameFileRetry, setAllowSameFileRetry] = useState(false);
@@ -60,10 +66,31 @@ export default function CsvImportPage() {
     loadMetadata();
   }, []);
 
+  const buildFormData = (action: "preview" | "confirm", file: File, mappingOverride?: Record<string, string>) => {
+    const fd = new FormData();
+    fd.append("action", action);
+    fd.append("eventId", eventId);
+    fd.append("file", file);
+    if (mappingOverride && Object.keys(mappingOverride).length > 0) {
+      fd.append("columnMapping", JSON.stringify(mappingOverride));
+    }
+    if (action === "confirm") {
+      fd.append("importMode", importMode);
+      fd.append("allowSameFileRetry", String(allowSameFileRetry));
+    }
+    return fd;
+  };
+
   const handleFileSelected = async (file: File) => {
     setError(null);
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      setError("Only .csv UTF-8 files are allowed.");
+    setActiveSheetUrl("");
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".xls")) {
+      setError("Legacy .xls files are not supported. Please save as .xlsx or .csv.");
+      return;
+    }
+    if (!lower.endsWith(".xlsx") && !lower.endsWith(".csv")) {
+      setError("Please upload an Excel (.xlsx) or CSV (.csv) file.");
       return;
     }
     if (file.size > limits.maxFileSizeMb * 1024 * 1024) {
@@ -75,48 +102,25 @@ export default function CsvImportPage() {
       return;
     }
 
-    const text = await file.text();
+    setSelectedFile(file);
     setFilename(file.name);
-    setCsvText(text);
-
-    // Run initial preview to detect headers & auto-suggested mapping
     setBusy(true);
     try {
       const res = await fetch("/api/admin/csv-import", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "preview", eventId, csvText: text }),
+        body: buildFormData("preview", file),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to parse CSV.");
-      setPreview(json.preview);
-      setHeaders(json.preview.headers || []);
-      setColumnMapping(json.preview.suggestedMapping || {});
-      setStep("map");
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+      if (!res.ok) throw new Error(json.error || "Failed to parse file.");
 
-  const runMappedPreview = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const res = await fetch("/api/admin/csv-import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "preview",
-          eventId,
-          csvText,
-          columnMapping,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Preview failed.");
+      const suggested = json.preview?.suggestedMapping || {};
       setPreview(json.preview);
+      setHeaders(json.preview?.headers || []);
+      setColumnMapping(suggested);
+
+      // Expand mapping panel automatically only if required Name/Email wasn't auto-detected
+      const mappedTargets = new Set(Object.values(suggested));
+      setShowMapping(!mappedTargets.has("fullName") || !mappedTargets.has("email"));
       setStep("preview");
     } catch (err: any) {
       setError(err.message);
@@ -125,23 +129,103 @@ export default function CsvImportPage() {
     }
   };
 
-  const confirmImport = async () => {
+  const handleSheetUrlFetch = async () => {
     setError(null);
+    if (!eventId) {
+      setError("Please select an Event first.");
+      return;
+    }
+    const cleanUrl = sheetUrl.trim();
+    if (!cleanUrl.includes("docs.google.com/spreadsheets/d/")) {
+      setError("Please paste a valid Google Sheets URL (https://docs.google.com/spreadsheets/d/...).");
+      return;
+    }
+
+    setSelectedFile(null);
+    setActiveSheetUrl(cleanUrl);
+    setFilename("Google Sheet");
     setBusy(true);
     try {
       const res = await fetch("/api/admin/csv-import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "confirm",
+          action: "preview",
           eventId,
-          filename,
-          csvText,
-          columnMapping,
-          importMode,
-          allowSameFileRetry,
+          googleSheetUrl: cleanUrl,
         }),
       });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to fetch Google Sheet.");
+
+      const suggested = json.preview?.suggestedMapping || {};
+      setPreview(json.preview);
+      setHeaders(json.preview?.headers || []);
+      setColumnMapping(suggested);
+      const mappedTargets = new Set(Object.values(suggested));
+      setShowMapping(!mappedTargets.has("fullName") || !mappedTargets.has("email"));
+      setStep("preview");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reRunPreviewWithMapping = async () => {
+    if (!selectedFile && !activeSheetUrl) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = selectedFile
+        ? await fetch("/api/admin/csv-import", {
+            method: "POST",
+            body: buildFormData("preview", selectedFile, columnMapping),
+          })
+        : await fetch("/api/admin/csv-import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "preview",
+              eventId,
+              googleSheetUrl: activeSheetUrl,
+              columnMapping,
+            }),
+          });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Preview failed.");
+      setPreview(json.preview);
+      setShowMapping(false);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!selectedFile && !activeSheetUrl) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = selectedFile
+        ? await fetch("/api/admin/csv-import", {
+            method: "POST",
+            body: buildFormData("confirm", selectedFile, columnMapping),
+          })
+        : await fetch("/api/admin/csv-import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "confirm",
+              eventId,
+              googleSheetUrl: activeSheetUrl,
+              filename: "google-sheet-import.csv",
+              columnMapping,
+              importMode,
+              allowSameFileRetry,
+            }),
+          });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Import failed.");
       setImportResult(json.result);
@@ -167,34 +251,43 @@ export default function CsvImportPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full space-y-6">
+      {/* Simple Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-black font-display text-content-primary flex items-center gap-2">
-            <Upload className="w-6 h-6 text-accent-primary" />
-            <span>CSV Bulk Import</span>
+            <FileSpreadsheet className="w-6 h-6 text-accent-primary" />
+            <span>Excel &amp; CSV Import</span>
           </h1>
           <p className="text-xs text-content-muted mt-0.5">
-            Import registrations into Pending Verification with interactive column mapping, duplicate detection, and formula-safe error reports.
+            Upload your Excel (.xlsx) or CSV sheet. Imported attendees wait for Admin confirmation before QR tickets &amp; emails are sent.
           </p>
         </div>
 
-        <a
-          href="/api/admin/csv-import?action=template"
-          className="px-3.5 py-2 rounded-input bg-white border border-border-default hover:border-accent-primary text-xs font-bold inline-flex items-center gap-1.5 self-start"
-        >
-          <Download className="w-3.5 h-3.5 text-accent-primary" />
-          <span>Download CSV Template</span>
-        </a>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <a
+            href="/api/admin/csv-import?action=xlsx_template"
+            className="px-3.5 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel Template (.xlsx)</span>
+          </a>
+          <a
+            href="/api/admin/csv-import?action=template"
+            className="px-3 py-2 rounded-input bg-white border border-border-default hover:border-accent-primary text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5 text-content-muted" />
+            <span>CSV</span>
+          </a>
+        </div>
       </div>
 
-      {/* Step Indicator */}
+      {/* Simple 3-Step Indicator */}
       <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
         {[
-          { id: "upload", label: "1. Upload & Event" },
-          { id: "map", label: "2. Map Columns" },
-          { id: "preview", label: "3. Preview & Validate" },
-          { id: "results", label: "4. Results" },
+          { id: "upload", label: "1. Upload Excel / CSV" },
+          { id: "preview", label: "2. Review & Import" },
+          { id: "results", label: "3. Confirm & Send Mail" },
         ].map((s, idx) => (
           <React.Fragment key={s.id}>
             <span
@@ -206,7 +299,7 @@ export default function CsvImportPage() {
             >
               {s.label}
             </span>
-            {idx < 3 && <ArrowRight className="w-3.5 h-3.5 text-content-muted" />}
+            {idx < 2 && <ArrowRight className="w-3.5 h-3.5 text-content-muted" />}
           </React.Fragment>
         ))}
       </div>
@@ -223,7 +316,7 @@ export default function CsvImportPage() {
         <div className="bg-white border border-border-subtle rounded-card p-6 shadow-subtle space-y-5">
           <div className="max-w-md">
             <label className="block text-xs font-bold text-content-primary mb-1.5">
-              Select Target Event *
+              Select Event *
             </label>
             <select
               value={eventId}
@@ -258,25 +351,25 @@ export default function CsvImportPage() {
             {busy ? (
               <div className="space-y-2">
                 <Loader2 className="w-8 h-8 animate-spin text-accent-primary mx-auto" />
-                <p className="text-xs font-semibold text-content-secondary">Parsing CSV and checking duplicates...</p>
+                <p className="text-xs font-semibold text-content-secondary">Reading sheet and checking duplicates...</p>
               </div>
             ) : (
               <div className="space-y-3">
                 <FileSpreadsheet className="w-10 h-10 text-accent-primary mx-auto" />
                 <div>
                   <p className="text-sm font-extrabold text-content-primary">
-                    Drag and drop your UTF-8 `.csv` file here
+                    Drop your Excel (.xlsx) or CSV (.csv) file here
                   </p>
                   <p className="text-xs text-content-muted mt-0.5">
-                    Max file size: {limits.maxFileSizeMb} MB · Max rows: {limits.maxRowsPerImport} · All imported payments default to Pending Verification
+                    Columns like Name, Email, Mobile, Enrollment, Branch, Pass Type &amp; Amount are auto-detected.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-input bg-content-primary text-white text-xs font-bold cursor-pointer">
+                <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-input bg-content-primary text-white text-xs font-bold cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Browse CSV File</span>
+                  <span>Choose Excel / CSV File</span>
                   <input
                     type="file"
-                    accept=".csv,text/csv"
+                    accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
@@ -287,72 +380,49 @@ export default function CsvImportPage() {
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* STEP 2: Interactive Column Mapping */}
-      {step === "map" && (
-        <div className="bg-white border border-border-subtle rounded-card p-6 shadow-subtle space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-black text-content-primary">
-                Map CSV Columns — {filename}
-              </h2>
-              <p className="text-xs text-content-muted">
-                Detected <strong>{preview?.summary?.totalRecords ?? 0}</strong> rows and <strong>{headers.length}</strong> columns. Unmapped columns are still preserved in submission details.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStep("upload")}
-              className="px-3 py-1.5 rounded-input border border-border-default text-xs font-bold"
-            >
-              Choose Different File
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {headers.map((col) => (
-              <div key={col} className="p-3 rounded-input bg-bg-secondary border border-border-subtle space-y-1.5">
-                <div className="text-[11px] font-bold text-content-primary truncate" title={col}>
-                  CSV: {col}
-                </div>
-                <select
-                  value={columnMapping[col] || ""}
-                  onChange={(e) =>
-                    setColumnMapping((prev) => ({
-                      ...prev,
-                      [col]: e.target.value,
-                    }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-input bg-white border border-border-default text-xs"
-                >
-                  <option value="">-- Keep as Custom Field --</option>
-                  {systemFields.map((sf) => (
-                    <option key={sf.key} value={sf.key}>
-                      {sf.label} {sf.required ? "*" : ""}
-                    </option>
-                  ))}
-                </select>
+          {/* Google Sheet Link Pull + Auto-Sync Link */}
+          <div className="pt-4 border-t border-border-subtle space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-extrabold text-content-primary">
+                  Or Import / Auto-Sync Directly from Google Sheets
+                </p>
+                <p className="text-[11px] text-content-muted">
+                  Want every new Google Form submission to enter automatically? Use Auto-Sync (works even on private sheets).
+                </p>
               </div>
-            ))}
-          </div>
+              <Link
+                href="/admin/google-forms"
+                className="px-3.5 py-2 rounded-input bg-accent-secondary text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <span>Setup Auto-Sync on Form Submit</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
 
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={runMappedPreview}
-              className="px-5 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
-            >
-              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Preview &amp; Validate Rows</span>
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={sheetUrl}
+                onChange={(e) => setSheetUrl(e.target.value)}
+                placeholder="Paste Google Sheet URL (requires 'Anyone with link -> Viewer' for direct pull)..."
+                className="flex-1 px-3 py-2 rounded-input border border-border-default text-xs"
+              />
+              <button
+                type="button"
+                disabled={busy || !sheetUrl.trim()}
+                onClick={handleSheetUrlFetch}
+                className="px-4 py-2 rounded-input bg-white border border-border-default hover:border-accent-primary text-xs font-bold disabled:opacity-50"
+              >
+                Fetch Sheet Rows
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* STEP 3: Preview & Confirm */}
+      {/* STEP 2: Preview & Optional Mapping */}
       {step === "preview" && preview && (
         <div className="space-y-4">
           {preview.duplicateFileWarning && (
@@ -360,7 +430,7 @@ export default function CsvImportPage() {
               <div className="font-bold flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-700" />
                 <span>
-                  This exact CSV file was previously imported for this event on{" "}
+                  This file was already imported on{" "}
                   {preview.previousImportAt ? new Date(preview.previousImportAt).toLocaleString("en-IN") : "an earlier date"}.
                 </span>
               </div>
@@ -375,36 +445,105 @@ export default function CsvImportPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white border border-border-subtle rounded-card p-3.5">
-              <div className="text-[10px] font-bold uppercase text-content-muted">Total Records</div>
+              <div className="text-[10px] font-bold uppercase text-content-muted">Total Rows</div>
               <div className="text-xl font-black text-content-primary">{preview.summary.totalRecords}</div>
             </div>
             <div className="bg-emerald-50 border border-emerald-200 rounded-card p-3.5">
-              <div className="text-[10px] font-bold uppercase text-emerald-700">Valid</div>
+              <div className="text-[10px] font-bold uppercase text-emerald-700">Ready to Import</div>
               <div className="text-xl font-black text-emerald-800">{preview.summary.validRecords}</div>
-            </div>
-            <div className="bg-red-50 border border-red-200 rounded-card p-3.5">
-              <div className="text-[10px] font-bold uppercase text-red-700">Invalid</div>
-              <div className="text-xl font-black text-red-800">{preview.summary.invalidRecords}</div>
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-card p-3.5">
               <div className="text-[10px] font-bold uppercase text-amber-700">Duplicates</div>
               <div className="text-xl font-black text-amber-800">{preview.summary.duplicateRecords}</div>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-card p-3.5">
-              <div className="text-[10px] font-bold uppercase text-slate-600">Missing Required</div>
-              <div className="text-xl font-black text-slate-800">{preview.summary.missingRequiredRecords}</div>
+            <div className="bg-red-50 border border-red-200 rounded-card p-3.5">
+              <div className="text-[10px] font-bold uppercase text-red-700">Invalid</div>
+              <div className="text-xl font-black text-red-800">{preview.summary.invalidRecords}</div>
             </div>
           </div>
 
+          {/* Collapsible Column Mapping */}
+          <div className="bg-white border border-border-subtle rounded-card p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-content-primary">
+                File: <span className="font-mono">{filename}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMapping((v) => !v)}
+                  className="px-3 py-1.5 rounded-input border border-border-default text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{showMapping ? "Hide Column Mapping" : "Adjust Column Mapping"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep("upload");
+                    setSelectedFile(null);
+                  }}
+                  className="px-3 py-1.5 rounded-input border border-border-default text-xs font-bold"
+                >
+                  Change File
+                </button>
+              </div>
+            </div>
+
+            {showMapping && (
+              <div className="pt-3 border-t border-border-subtle space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {headers.map((col) => (
+                    <div key={col} className="p-2.5 rounded-input bg-bg-secondary border border-border-subtle space-y-1">
+                      <div className="text-[11px] font-bold text-content-primary truncate" title={col}>
+                        Sheet Column: {col}
+                      </div>
+                      <select
+                        value={columnMapping[col] || ""}
+                        onChange={(e) =>
+                          setColumnMapping((prev) => ({
+                            ...prev,
+                            [col]: e.target.value,
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-input bg-white border border-border-default text-xs"
+                      >
+                        <option value="">-- Custom Field --</option>
+                        {systemFields.map((sf) => (
+                          <option key={sf.key} value={sf.key}>
+                            {sf.label} {sf.required ? "*" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={reRunPreviewWithMapping}
+                    className="px-4 py-1.5 rounded-input bg-content-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Apply Mapping</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Action Bar */}
           <div className="bg-white border border-border-subtle rounded-card p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-bold text-content-primary">Import Mode:</span>
+              <span className="font-bold text-content-primary">On Import:</span>
               {[
-                { id: "ADD_NEW", label: "Add New Registrations (Strict)" },
-                { id: "SKIP_DUPLICATES", label: "Skip Duplicates" },
+                { id: "SKIP_DUPLICATES", label: "Skip Duplicates (Recommended)" },
                 { id: "IMPORT_VALID", label: "Import Valid Rows Only" },
+                { id: "ADD_NEW", label: "Strict (Fail on Duplicates)" },
               ].map((m) => (
                 <label key={m.id} className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -418,24 +557,15 @@ export default function CsvImportPage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setStep("map")}
-                className="px-3.5 py-2 rounded-input border border-border-default text-xs font-bold"
-              >
-                Back to Mapping
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={confirmImport}
-                className="px-5 py-2 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Confirm &amp; Import to Database</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={confirmImport}
+              className="px-5 py-2.5 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Import to Pending Queue</span>
+            </button>
           </div>
 
           {/* Preview Rows Table */}
@@ -444,13 +574,13 @@ export default function CsvImportPage() {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 bg-bg-secondary border-b border-border-subtle text-[10px] uppercase text-content-muted">
                   <tr>
-                    <th className="py-2.5 px-3">Row #</th>
+                    <th className="py-2.5 px-3">Row</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-3">Name</th>
                     <th className="py-2.5 px-3">Email</th>
                     <th className="py-2.5 px-3">Mobile</th>
-                    <th className="py-2.5 px-3">UPI Ref / Amount</th>
-                    <th className="py-2.5 px-3">Validation / Duplicate Reason</th>
+                    <th className="py-2.5 px-3">Pass / Amount</th>
+                    <th className="py-2.5 px-3">Notes</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
@@ -483,10 +613,10 @@ export default function CsvImportPage() {
                       <td className="py-2 px-3">{r.mapped.email || "—"}</td>
                       <td className="py-2 px-3">{r.mapped.mobileNumber || "—"}</td>
                       <td className="py-2 px-3 font-mono text-[11px]">
-                        {r.mapped.upiTransactionId || "—"} · ₹{r.mapped.amount ?? 0}
+                        {r.mapped.passCategory || "Builder Pass"} · ₹{r.mapped.amount ?? 0}
                       </td>
-                      <td className="py-2 px-3 text-[11px] text-red-700">
-                        {r.errors?.join("; ") || r.duplicateReason || "Ready (Pending Verification)"}
+                      <td className="py-2 px-3 text-[11px] text-content-muted">
+                        {r.errors?.join("; ") || r.duplicateReason || "Ready (Admin confirms before sending mail)"}
                       </td>
                     </tr>
                   ))}
@@ -497,17 +627,22 @@ export default function CsvImportPage() {
         </div>
       )}
 
-      {/* STEP 4: Results */}
+      {/* STEP 3: Results */}
       {step === "results" && importResult && (
         <div className="bg-white border border-border-subtle rounded-card p-6 shadow-subtle space-y-5">
           <div className="flex items-center gap-2 text-emerald-700">
             <CheckCircle2 className="w-6 h-6" />
-            <h2 className="text-lg font-black">CSV Import Complete</h2>
+            <div>
+              <h2 className="text-lg font-black">Import Saved — Ready for Admin Confirmation</h2>
+              <p className="text-xs text-content-muted">
+                No emails were sent yet. Review &amp; confirm attendees below to auto-generate QR codes and send your themed emails.
+              </p>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-input bg-bg-secondary border border-border-subtle">
-              <div className="text-[10px] font-bold uppercase text-content-muted">Total Processed</div>
+              <div className="text-[10px] font-bold uppercase text-content-muted">Total Rows</div>
               <div className="text-xl font-black">{importResult.totalProcessed}</div>
             </div>
             <div className="p-3 rounded-input bg-emerald-50 border border-emerald-200">
@@ -519,41 +654,40 @@ export default function CsvImportPage() {
               <div className="text-xl font-black text-amber-800">{importResult.skippedDuplicates}</div>
             </div>
             <div className="p-3 rounded-input bg-red-50 border border-red-200">
-              <div className="text-[10px] font-bold uppercase text-red-700">Invalid Rows</div>
-              <div className="text-xl font-black text-red-800">{importResult.invalidRows}</div>
-            </div>
-            <div className="p-3 rounded-input bg-red-50 border border-red-200">
-              <div className="text-[10px] font-bold uppercase text-red-700">Failed Rows</div>
-              <div className="text-xl font-black text-red-800">{importResult.failedRows}</div>
+              <div className="text-[10px] font-bold uppercase text-red-700">Invalid / Failed</div>
+              <div className="text-xl font-black text-red-800">
+                {(importResult.invalidRows || 0) + (importResult.failedRows || 0)}
+              </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/admin/pending-verification"
+              className="px-5 py-2.5 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-2"
+            >
+              <MailCheck className="w-4 h-4" />
+              <span>Confirm &amp; Send QR Emails Now &rarr;</span>
+            </Link>
             {importResult.reportCsv && (
               <button
                 type="button"
-                onClick={() => downloadFailedReport(importResult.reportCsv, `failed_skipped_${filename}`)}
-                className="px-4 py-2 rounded-input bg-content-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
+                onClick={() => downloadFailedReport(importResult.reportCsv, `import_report_${filename}.csv`)}
+                className="px-4 py-2.5 rounded-input bg-content-primary text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Skipped/Failed Report (CSV)</span>
+                <span>Download Skipped/Failed Report</span>
               </button>
             )}
-            <a
-              href="/admin/pending-verification"
-              className="px-4 py-2 rounded-input bg-accent-primary text-[#16191F] text-xs font-extrabold"
-            >
-              Go to Pending Verification &rarr;
-            </a>
             <button
               type="button"
               onClick={() => {
                 setStep("upload");
-                setCsvText("");
+                setSelectedFile(null);
                 setPreview(null);
                 setImportResult(null);
               }}
-              className="px-4 py-2 rounded-input border border-border-default text-xs font-bold"
+              className="px-4 py-2.5 rounded-input border border-border-default text-xs font-bold"
             >
               Import Another File
             </button>
@@ -566,32 +700,32 @@ export default function CsvImportPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-content-primary flex items-center gap-2">
             <History className="w-4 h-4 text-accent-secondary" />
-            <span>CSV Import History</span>
+            <span>Recent Imports</span>
           </h2>
           <button
             type="button"
             onClick={loadMetadata}
             className="p-1.5 rounded-input border border-border-default text-content-muted"
+            aria-label="Refresh import history"
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {history.length === 0 ? (
-          <p className="text-xs text-content-muted">No CSV imports recorded yet.</p>
+          <p className="text-xs text-content-muted">No Excel/CSV imports yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border-subtle text-[10px] uppercase text-content-muted">
-                  <th className="py-2 px-2">Timestamp</th>
-                  <th className="py-2 px-2">Filename</th>
+                  <th className="py-2 px-2">Time</th>
+                  <th className="py-2 px-2">File</th>
                   <th className="py-2 px-2">Event</th>
-                  <th className="py-2 px-2">Admin</th>
                   <th className="py-2 px-2">Total</th>
                   <th className="py-2 px-2">Imported</th>
                   <th className="py-2 px-2">Skipped</th>
-                  <th className="py-2 px-2">Failed/Invalid</th>
+                  <th className="py-2 px-2">Failed</th>
                   <th className="py-2 px-2 text-right">Report</th>
                 </tr>
               </thead>
@@ -603,7 +737,6 @@ export default function CsvImportPage() {
                     </td>
                     <td className="py-2 px-2 font-semibold">{h.filename}</td>
                     <td className="py-2 px-2">{h.events?.title || "-"}</td>
-                    <td className="py-2 px-2 font-mono text-[11px]">@{h.admin_username}</td>
                     <td className="py-2 px-2">{h.total_rows}</td>
                     <td className="py-2 px-2 text-emerald-700 font-bold">{h.inserted_rows}</td>
                     <td className="py-2 px-2 text-amber-700">{h.skipped_duplicates}</td>

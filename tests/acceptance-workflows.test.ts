@@ -12,6 +12,16 @@ import { POST as postEmailWebhook } from "../app/api/webhooks/email-events/route
 import { POST as postVerifyEntry } from "../app/api/pass/verify-entry/route";
 import { GET as getCleanup, POST as postCleanup } from "../app/api/admin/cleanup/route";
 import { GET as getCertificates, POST as postCertificates } from "../app/api/admin/certificates/route";
+import { GET as getAttendees, POST as postAttendees } from "../app/api/admin/attendees/route";
+import { GET as getEmailSettings, POST as postEmailSettings } from "../app/api/admin/email/settings/route";
+import { POST as postEmailTest } from "../app/api/admin/email/test/route";
+import { GET as getSalesReport, PATCH as patchSalesReport } from "../app/api/admin/reports/sales/route";
+import { GET as getAdminUsers, POST as postAdminUsers } from "../app/api/admin/users/route";
+import { GET as getCoupons } from "../app/api/admin/coupons/route";
+import { GET as getAdminEvents } from "../app/api/admin/events/route";
+import { GET as getAdminEvent } from "../app/api/admin/event/route";
+import { GET as getReminders } from "../app/api/admin/reminders/route";
+import { POST as postPassReset } from "../app/api/pass/reset/route";
 import { validateCleanupRequest } from "../lib/services/database-cleanup";
 import { extractRegistrationFields } from "../lib/services/registration-ingest";
 
@@ -72,6 +82,56 @@ describe("Admin API Security & RBAC Guards", () => {
           new Request("http://localhost:3000/api/admin/certificates", {
             method: "POST",
             body: JSON.stringify({ action: "send_batch", eventId: "evt-1" }),
+          })
+        ),
+      () => getAttendees(new Request("http://localhost:3000/api/admin/attendees")),
+      () =>
+        postAttendees(
+          new Request("http://localhost:3000/api/admin/attendees", {
+            method: "POST",
+            body: JSON.stringify({}),
+          })
+        ),
+      () => getEmailSettings(new Request("http://localhost:3000/api/admin/email/settings")),
+      () =>
+        postEmailSettings(
+          new Request("http://localhost:3000/api/admin/email/settings", {
+            method: "POST",
+            body: JSON.stringify({}),
+          })
+        ),
+      () =>
+        postEmailTest(
+          new Request("http://localhost:3000/api/admin/email/test", {
+            method: "POST",
+            body: JSON.stringify({}),
+          })
+        ),
+      () => getSalesReport(new Request("http://localhost:3000/api/admin/reports/sales")),
+      () =>
+        patchSalesReport(
+          new Request("http://localhost:3000/api/admin/reports/sales", {
+            method: "PATCH",
+            body: JSON.stringify({}),
+          })
+        ),
+      () => getAdminUsers(new Request("http://localhost:3000/api/admin/users") as any),
+      () =>
+        postAdminUsers(
+          new Request("http://localhost:3000/api/admin/users", {
+            method: "POST",
+            body: JSON.stringify({}),
+          }) as any
+        ),
+      () => getCoupons(new Request("http://localhost:3000/api/admin/coupons") as any),
+      () => getAdminEvents(new Request("http://localhost:3000/api/admin/events") as any),
+      () => getAdminEvent(new Request("http://localhost:3000/api/admin/event") as any),
+      () => getReminders(new Request("http://localhost:3000/api/admin/reminders") as any),
+      () =>
+        postPassReset(
+          new Request("http://localhost:3000/api/pass/reset", {
+            method: "POST",
+            body: JSON.stringify({ passCode: "AWS26-TEST01" }),
           })
         ),
     ]) {

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { createClient as createServerAuthClient } from "@/utils/supabase/server";
 import { getPaymentProvider } from "@/lib/payments";
@@ -16,7 +16,20 @@ import {
 } from "@/lib/validators";
 import { revalidateAllEventRoutes } from "@/lib/cache-revalidate";
 import { calculateOrderPricing } from "@/lib/pricing";
+import { resolveAppBaseUrl } from "@/lib/url";
 import crypto from "crypto";
+
+function scheduleBackground(task: () => Promise<void> | void): void {
+  try {
+    after(async () => {
+      await task();
+    });
+  } catch {
+    Promise.resolve()
+      .then(task)
+      .catch(() => {});
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -431,13 +444,8 @@ export async function POST(request: Request) {
     }
 
     // 5B. APPROVAL-REQUIRED TICKET PATH — Hold until Admin approves & sends payment email
+    // Note: coupon used_count is incremented on payment verification/webhook or ₹0 approval, not here.
     if (requiresApproval) {
-      if (couponRecord?.id) {
-        await supabase
-          .from("discount_coupons")
-          .update({ used_count: (couponRecord.used_count || 0) + 1 })
-          .eq("id", couponRecord.id);
-      }
       revalidateAllEventRoutes(targetEvent?.slug);
       return NextResponse.json({
         success: true,
@@ -519,8 +527,9 @@ export async function POST(request: Request) {
         throw new Error(passErr?.message || "Failed to issue Free RSVP pass.");
       }
 
-      // Background PDF + Email
-      (async () => {
+      // Background PDF + Email via Next.js after() so serverless doesn't freeze mid-send
+      const baseAppUrl = resolveAppBaseUrl(request);
+      scheduleBackground(async () => {
         try {
           const eventDateStr = formatEventDate(targetEvent?.event_date).passFormat;
           const pdfBuffer = await generatePassPdf({
@@ -549,12 +558,6 @@ export async function POST(request: Request) {
             paymentStatus: "Completed",
             txnId: pricing.couponCode ? `COUPON-${pricing.couponCode}` : `FREE-${newPass.pass_code}`,
           });
-          const reqOrigin = request.headers.get("origin");
-          const baseAppUrl = (
-            reqOrigin && !reqOrigin.includes("undefined")
-              ? reqOrigin
-              : process.env.NEXT_PUBLIC_APP_URL || "https://aws-sbg-ljiet.vercel.app"
-          ).replace(/\/+$/, "");
 
           const emailProvider = getEmailProvider();
           await emailProvider.sendPassEmail({
@@ -574,7 +577,7 @@ export async function POST(request: Request) {
         } catch (err) {
           console.error("Free RSVP email dispatch error:", err);
         }
-      })();
+      });
 
       revalidateAllEventRoutes(targetEvent?.slug);
 

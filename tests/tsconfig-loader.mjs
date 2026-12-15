@@ -1,7 +1,7 @@
 import module from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const rootDir = process.cwd();
 
@@ -25,7 +25,7 @@ module.registerHooks({
       }
     }
     if ((specifier.startsWith("./") || specifier.startsWith("../")) && context.parentURL) {
-      const parentPath = decodeURIComponent(new URL(context.parentURL).pathname);
+      const parentPath = fileURLToPath(context.parentURL);
       const base = path.resolve(path.dirname(parentPath), specifier);
       if (!fs.existsSync(base) || fs.statSync(base).isDirectory()) {
         for (const ext of [".ts", ".tsx", "/index.ts"]) {

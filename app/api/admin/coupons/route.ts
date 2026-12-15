@@ -1,25 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-async function requireOrganizerSession() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-  const session = await getAdminSession(sessionCookie);
-  if (!session || session.role !== "organizer") return null;
-  return session;
-}
-
-export async function GET() {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403, headers: NO_STORE_HEADERS });
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ coupons: [] }, { headers: NO_STORE_HEADERS });
   }
@@ -38,10 +27,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403, headers: NO_STORE_HEADERS });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -90,10 +77,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403, headers: NO_STORE_HEADERS });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -118,10 +103,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403, headers: NO_STORE_HEADERS });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const { searchParams } = new URL(request.url);

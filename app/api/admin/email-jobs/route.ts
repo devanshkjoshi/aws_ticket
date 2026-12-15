@@ -4,18 +4,13 @@ import { requireAdminContext } from "@/lib/admin/session";
 import { retryEmailForBookingOrJob } from "@/lib/services/registration-workflow";
 import { createBulkBatch, executeBulkBatch } from "@/lib/services/bulk-processor";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
+import { sanitizePostgrestValue } from "@/lib/security/postgrest";
+import { resolveAppBaseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
 function resolveBaseUrl(request: Request): string {
-  const origin = request.headers.get("origin");
-  if (origin && !origin.includes("undefined")) return origin.replace(/\/+$/, "");
-  const host = request.headers.get("host");
-  if (host) {
-    const proto = request.headers.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
-    return `${proto}://${host}`;
-  }
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://aws-sbg-ljiet.vercel.app").replace(/\/+$/, "");
+  return resolveAppBaseUrl(request);
 }
 
 export async function GET(request: Request) {
@@ -76,8 +71,10 @@ export async function GET(request: Request) {
     }
 
     if (search) {
-      const safe = search.replace(/[%_]/g, "");
-      query = query.or(`recipient_email.ilike.%${safe}%,last_error.ilike.%${safe}%`);
+      const safe = sanitizePostgrestValue(search);
+      if (safe) {
+        query = query.or(`recipient_email.ilike.%${safe}%,last_error.ilike.%${safe}%`);
+      }
     }
 
     const from = (page - 1) * pageSize;

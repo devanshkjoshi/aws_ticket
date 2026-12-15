@@ -5,11 +5,15 @@ import {
 } from "@/lib/reports/generate-sales-workbook";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
+import { requireAdminContext } from "@/lib/admin/session";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
@@ -59,6 +63,9 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json(

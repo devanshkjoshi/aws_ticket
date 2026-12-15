@@ -30,17 +30,12 @@ export async function GET() {
       .eq("user_id", user.id)
       .maybeSingle();
 
-    const userEmail = (user.email || "").toLowerCase();
-    const filterExpr = userEmail
-      ? `user_id.eq.${user.id},email.ilike.${userEmail}`
-      : `user_id.eq.${user.id}`;
-
     const { data: bookings } = await admin
       .from("bookings")
       .select(
         "id, event_id, full_name, enrollment_id, department, mobile_number, email, food_option, selected_track, base_amount, discount_amount, coupon_code, convenience_fee, tax_amount, tax_breakdown_json, approval_token, amount, status, created_at, events(id, slug, title, category, event_date, event_time, venue_name, venue_location), passes(id, pass_code, qr_token, status, entry_status, pass_type_name, event_title), payments(provider_payment_id, provider_order_id, created_at)"
       )
-      .or(filterExpr)
+      .eq("user_id", user.id)
       .order("created_at", { ascending: false });
 
     return NextResponse.json(

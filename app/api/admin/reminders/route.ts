@@ -1,32 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
-import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
 import { getEmailProvider } from "@/lib/email";
 import { formatEventDate, getEventBySlugOrId } from "@/lib/event-config";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 import { renderEmailTemplate } from "@/lib/email/template-engine";
 import { getActiveEmailTheme } from "@/lib/email/theme-server";
 import { recordAuditLog } from "@/lib/admin/audit";
+import { resolveAppBaseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-async function requireOrganizerSession() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-  const session = await getAdminSession(sessionCookie);
-  if (!session || session.role !== "organizer") {
-    return null;
-  }
-  return session;
-}
-
 export async function GET(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -83,10 +71,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await requireOrganizerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-  }
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+  const session = auth.ctx;
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({ error: "Database not configured." }, { status: 400 });
@@ -123,12 +110,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Event not found." }, { status: 404 });
     }
 
-    const reqOrigin = request.headers.get("origin");
-    const baseAppUrl = (
-      reqOrigin && !reqOrigin.includes("undefined")
-        ? reqOrigin
-        : process.env.NEXT_PUBLIC_APP_URL || "https://aws-sbg-ljiet.vercel.app"
-    ).replace(/\/+$/, "");
+    const baseAppUrl = resolveAppBaseUrl(request);
 
     const eventDateStr = formatEventDate(ev.eventDate).passFormat;
     const venueStr = `${ev.venueName}, ${ev.venueLocation}`;

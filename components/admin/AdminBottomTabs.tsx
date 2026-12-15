@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, QrCode, Users, FileSpreadsheet, MoreHorizontal, LogOut, Calendar, UserCheck } from "lucide-react";
+import { LayoutDashboard, QrCode, FileSpreadsheet, Settings, LogOut, MailCheck, ClipboardCheck } from "lucide-react";
 import { getCachedAdminIdentity, clearCachedAdminIdentity } from "@/lib/admin/client-auth-cache";
 
 export const AdminBottomTabs: React.FC = () => {
@@ -41,13 +41,12 @@ export const AdminBottomTabs: React.FC = () => {
   const tabs = role === "scanner"
     ? [{ label: "Scan QR", href: "/admin/scanner", icon: QrCode }]
     : [
-        { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
-        { label: "Verify", href: "/admin/pending-verification", icon: UserCheck },
-        { label: "Regs", href: "/admin/registrations", icon: Users },
-        { label: "Events", href: "/admin/events", icon: Calendar },
-        { label: "Reports", href: "/admin/reports", icon: FileSpreadsheet },
-        { label: "Scan", href: "/admin/scanner", icon: QrCode },
-        { label: "Settings", href: "/admin/settings", icon: MoreHorizontal },
+        { label: "Home", href: "/admin", icon: LayoutDashboard },
+        { label: "Import", href: "/admin/csv-import", icon: FileSpreadsheet },
+        { label: "Confirm", href: "/admin/pending-verification", icon: MailCheck },
+        { label: "Scan QR", href: "/admin/scanner", icon: QrCode },
+        { label: "Counters", href: "/admin/entries", icon: ClipboardCheck },
+        { label: "Settings", href: "/admin/settings", icon: Settings },
       ];
 
   return (

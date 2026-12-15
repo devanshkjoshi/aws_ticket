@@ -2,6 +2,9 @@ import { NextResponse, after } from "next/server";
 import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
+import { requireAdminContext } from "@/lib/admin/session";
+import { recordAuditLog } from "@/lib/admin/audit";
+import { sanitizePostgrestValue } from "@/lib/security/postgrest";
 import { recordScanInGoogleSheet, recordScanInGoogleSheetAsync } from "@/lib/google-sheets/sync-scan";
 
 function scheduleBackground(task: () => Promise<void> | void): void {
@@ -325,25 +328,33 @@ export async function POST(request: Request) {
     }
 
     // Fallback lookup (or Counter lookup for SWAG / LUNCH): match by qr_token, pass_code, or pass UUID
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parsedIdentifier);
-    const upperCode = parsedIdentifier.toUpperCase();
-    const lowerCode = parsedIdentifier.toLowerCase();
+    const safeIdentifier = sanitizePostgrestValue(parsedIdentifier);
+    const safeCleanToken = sanitizePostgrestValue(cleanToken);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(safeIdentifier);
+    const upperCode = safeIdentifier.toUpperCase();
+    const lowerCode = safeIdentifier.toLowerCase();
 
     let passQuery = supabase
       .from("passes")
       .select("*, bookings(food_option, custom_answers_json)");
     if (isUuid) {
       passQuery = passQuery.or(
-        `qr_token.eq.${parsedIdentifier},qr_token.eq.${cleanToken},pass_code.eq.${upperCode},id.eq.${parsedIdentifier}`
+        `qr_token.eq.${safeIdentifier},qr_token.eq.${safeCleanToken},pass_code.eq.${upperCode},id.eq.${safeIdentifier}`
       );
     } else if (isHexQrToken) {
       passQuery = passQuery.or(
-        `qr_token.eq.${upperCode},qr_token.eq.${lowerCode},qr_token.eq.${parsedIdentifier}`
+        `qr_token.eq.${upperCode},qr_token.eq.${lowerCode},qr_token.eq.${safeIdentifier}`
+      );
+    } else if (safeIdentifier) {
+      passQuery = passQuery.or(
+        `qr_token.eq.${safeIdentifier},qr_token.eq.${safeCleanToken || safeIdentifier},pass_code.eq.${upperCode}`
       );
     } else {
-      passQuery = passQuery.or(
-        `qr_token.eq.${parsedIdentifier},qr_token.eq.${cleanToken},pass_code.eq.${upperCode}`
-      );
+      return NextResponse.json({
+        status: "INVALID",
+        scan_mode: scanMode,
+        message: "This pass could not be verified. Invalid QR code.",
+      });
     }
 
     const { data: pass, error: passError } = await passQuery.maybeSingle();
@@ -773,18 +784,10 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-    const session = await getAdminSession(sessionCookie);
-
-    if (!session || session.role !== "organizer") {
-      return NextResponse.json(
-        { error: "Forbidden. Only event organizers can clear entry logs." },
-        { status: 403 }
-      );
-    }
-
     // Reset entry_logs and passes in Supabase
     if (isSupabaseConfigured()) {
       try {
@@ -801,6 +804,15 @@ export async function DELETE(request: Request) {
           lunch_claimed_at: null,
           updated_at: new Date().toISOString(),
         }).neq("id", "00000000-0000-0000-0000-000000000000");
+
+        await recordAuditLog({
+          adminId: auth.ctx.adminId,
+          adminUsername: auth.ctx.username,
+          adminRole: auth.ctx.role,
+          action: "ENTRY_LOGS_CLEARED",
+          entityType: "entry_logs",
+          ipAddress: auth.ctx.ipAddress,
+        });
       } catch {
         // Table not yet migrated
       }

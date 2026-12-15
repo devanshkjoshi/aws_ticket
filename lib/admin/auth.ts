@@ -1,3 +1,5 @@
+import { timingSafeEqualStr } from "@/lib/security/webhook-auth";
+
 export const ADMIN_COOKIE_NAME = "aws_sbg_admin_session";
 
 export type AdminRole = "super_admin" | "organizer" | "scanner";
@@ -10,10 +12,25 @@ export interface AdminSession {
   exp: number;
 }
 
-const DEFAULT_SECRET = "aws_sbg_ljiet_2026_admin_secret_auth_token_key_8492048124";
+let ephemeralNonProdSecret: string | null = null;
 
 function getSecretKey(): string {
-  return process.env.ADMIN_SESSION_SECRET || DEFAULT_SECRET;
+  const configured = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ADMIN_SESSION_SECRET environment variable must be configured in production.");
+  }
+
+  // Generate an ephemeral per-process secret for local dev / unit tests when env is unset
+  if (!ephemeralNonProdSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    ephemeralNonProdSecret = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return ephemeralNonProdSecret;
 }
 
 // Cryptographic HMAC token with role payload using Web Crypto API
@@ -116,14 +133,28 @@ export async function validateCredentials(
     try {
       const supabase = createAdminClient();
 
-      // Look up user by username OR email (case-insensitive)
-      const { data: users, error } = await supabase
+      // Look up user by username OR email (separate parameterized queries avoid PostgREST filter injection)
+      const { data: byUsername, error: err1 } = await supabase
         .from("admin_users")
         .select("id, username, email, password_hash, role, is_active")
-        .or(`username.ilike.${cleanInput},email.ilike.${cleanInput}`)
-        .eq("is_active", true);
+        .ilike("username", cleanInput)
+        .eq("is_active", true)
+        .limit(1);
 
-      if (!error && users && users.length > 0) {
+      let users = !err1 && byUsername && byUsername.length > 0 ? byUsername : null;
+      if (!users) {
+        const { data: byEmail, error: err2 } = await supabase
+          .from("admin_users")
+          .select("id, username, email, password_hash, role, is_active")
+          .ilike("email", cleanInput)
+          .eq("is_active", true)
+          .limit(1);
+        if (!err2 && byEmail && byEmail.length > 0) {
+          users = byEmail;
+        }
+      }
+
+      if (users && users.length > 0) {
         const user = users[0];
         if (user.password_hash) {
           const { valid, needsRehash } = await verifyPassword(cleanPassword, user.password_hash);
@@ -149,40 +180,30 @@ export async function validateCredentials(
         }
       }
     } catch {
-      // Database table or column not yet migrated; fall back to environment variables
+      // Database table or column not yet migrated; fall back to explicitly configured env vars
     }
   }
 
-  // 2. Fallback to Environment Variables (.env.local)
-  const organizerUser = (process.env.ADMIN_USERNAME || "admin").trim().toLowerCase();
-  const organizerPass = (process.env.ADMIN_PASSWORD || "awssbg2026").trim();
-
-  const validOrganizerUsers = new Set([
-    organizerUser,
-    "admin",
-    "organizer2",
-    "admin@awssbg.ljiet",
-    "organizer2@awssbg.ljiet",
-    "aws.sbg.ljiet@gmail.com",
-  ]);
-
-  if (validOrganizerUsers.has(cleanInput) && cleanPassword === organizerPass) {
+  // 2. Fallback to explicitly configured Environment Variables only (no hardcoded default passwords)
+  const organizerUser = (process.env.ADMIN_USERNAME || "").trim().toLowerCase();
+  const organizerPass = (process.env.ADMIN_PASSWORD || "").trim();
+  if (
+    organizerUser &&
+    organizerPass &&
+    timingSafeEqualStr(cleanInput, organizerUser) &&
+    timingSafeEqualStr(cleanPassword, organizerPass)
+  ) {
     return { role: "organizer", username: cleanInput };
   }
 
-  const scannerUser = (process.env.SCANNER_USERNAME || "scanner").trim().toLowerCase();
-  const scannerPass = (process.env.SCANNER_PASSWORD || "gate2026").trim();
-
-  const validScannerUsers = new Set([
-    scannerUser,
-    "scanner",
-    "volunteer",
-    "gate",
-    "scan@awssbg.ljiet",
-    "gate@awssbg.ljiet",
-  ]);
-
-  if (validScannerUsers.has(cleanInput) && cleanPassword === scannerPass) {
+  const scannerUser = (process.env.SCANNER_USERNAME || "").trim().toLowerCase();
+  const scannerPass = (process.env.SCANNER_PASSWORD || "").trim();
+  if (
+    scannerUser &&
+    scannerPass &&
+    timingSafeEqualStr(cleanInput, scannerUser) &&
+    timingSafeEqualStr(cleanPassword, scannerPass)
+  ) {
     return { role: "scanner", username: cleanInput };
   }
 

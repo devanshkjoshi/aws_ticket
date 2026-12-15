@@ -1,10 +1,23 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { getPaymentProvider } from "@/lib/payments";
 import { getEmailProvider } from "@/lib/email";
 import { generateQrToken, generatePassCode } from "@/lib/qr/generate-qr";
 import { generatePassPdf } from "@/lib/pdf/generate-pass-pdf";
 import { formatEventDate } from "@/lib/event-config";
+import { resolveAppBaseUrl } from "@/lib/url";
+
+function scheduleBackground(task: () => Promise<void> | void): void {
+  try {
+    after(async () => {
+      await task();
+    });
+  } catch {
+    Promise.resolve()
+      .then(task)
+      .catch(() => {});
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -214,8 +227,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 7. Non-blocking Background PDF Generation and Email Dispatch
-    (async () => {
+    // 7. Non-blocking Background PDF Generation and Email Dispatch via after()
+    const baseAppUrl = resolveAppBaseUrl(request);
+    scheduleBackground(async () => {
       try {
         const eventInfo = targetEvent || (await supabase.from("event_settings").select("*").limit(1).maybeSingle()).data;
         const eventDateStr = formatEventDate(eventInfo?.event_date).passFormat;
@@ -251,13 +265,6 @@ export async function POST(request: Request) {
           txnId: paymentId,
         });
 
-        const reqOrigin = request.headers.get("origin");
-        const baseAppUrl = (
-          reqOrigin && !reqOrigin.includes("undefined")
-            ? reqOrigin
-            : process.env.NEXT_PUBLIC_APP_URL || "https://aws-sbg-ljiet.vercel.app"
-        ).replace(/\/+$/, "");
-
         const emailProvider = getEmailProvider();
         await emailProvider.sendPassEmail({
           toEmail: booking.email,
@@ -276,7 +283,7 @@ export async function POST(request: Request) {
       } catch (emailErr) {
         console.error("Pass email dispatch error (background):", emailErr);
       }
-    })();
+    });
 
     // Immediate sub-300ms response to client so UI never hangs
     return NextResponse.json({
