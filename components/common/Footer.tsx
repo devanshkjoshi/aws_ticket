@@ -172,7 +172,7 @@ export const Footer: React.FC<FooterProps> = ({ config: initialConfig, hideVenue
         </div>
 
         <p className="mt-3 text-[11px] text-content-muted">
-          Developed by <strong className="font-semibold text-content-secondary">Devansh Joshi</strong>
+          Developed by <strong className="font-semibold text-content-secondary">Technical Team AWS SBG LJ</strong>
         </p>
       </div>
     </footer>
