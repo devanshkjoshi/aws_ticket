@@ -15,9 +15,8 @@
 /build
 
 # Local environment files (CRITICAL: Never commit secrets)
-.env*.local
-.env
-.env.example
+.env*
+!.env.example
 
 # Vercel
 .vercel
@@ -38,9 +37,8 @@ next-env.d.ts
 /scratch/
 /.local-db.json
 *.zip
-.env*
 
-# Keep DB schema & setup guides local-only (not pushed to GitHub)
-/supabase/
+# Keep setup guides & Supabase CLI temp files local-only (not pushed to GitHub)
+/supabase/.temp/
 /PLATFORM_SETUP.md
 /README.md
