@@ -4,9 +4,6 @@ import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin"
 import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
 import { recordScanInGoogleSheet, recordScanInGoogleSheetAsync } from "@/lib/google-sheets/sync-scan";
 
-// In-memory demo state when Supabase credentials are not yet configured
-const localScannedTokens = new Set<string>();
-
 function scheduleBackground(task: () => Promise<void> | void): void {
   try {
     after(async () => {
@@ -277,53 +274,11 @@ export async function POST(request: Request) {
     const cleanToken = qrToken.trim();
     const parsedIdentifier = extractPassIdentifier(cleanToken);
 
-    const runLocalScan = () => {
-      if (cleanToken.toLowerCase().includes("invalid")) {
-        return NextResponse.json({
-          status: "INVALID",
-          message: "This pass could not be verified. Invalid QR code.",
-        });
-      }
-
-      const lookupKey = parsedIdentifier || cleanToken;
-      if (localScannedTokens.has(lookupKey)) {
-        return NextResponse.json({
-          status: "ALREADY_USED",
-          message: "Pass has already been used for entry.",
-          attendee_name: "Riya Patel",
-          enrollment_id: "24CS1234",
-          pass_code: "TCP26-8K4M7X",
-          pass_type: "Entry Pass",
-          entered_at: new Date().toISOString(),
-        });
-      }
-
-      localScannedTokens.add(lookupKey);
-      const demoPassCode = lookupKey.startsWith("TCP26-") ? lookupKey : "TCP26-8K4M7X";
-      recordScanInGoogleSheetAsync({
-        attendeeName: "Riya Patel",
-        enrollmentId: "24CS1234",
-        department: "Information Technology",
-        mobileNumber: "9876543210",
-        foodOption: "Regular",
-        passCode: demoPassCode,
-        passType: "Entry Pass",
-        scannedBy: scannedBy || "Gate Scanner (Demo)",
-      });
-
-      return NextResponse.json({
-        status: "SUCCESS",
-        message: "Valid Pass. Entry Allowed.",
-        attendee_name: "Riya Patel",
-        enrollment_id: "24CS1234",
-        pass_code: demoPassCode,
-        pass_type: "Entry Pass",
-        entered_at: new Date().toISOString(),
-      });
-    };
-
     if (!isSupabaseConfigured()) {
-      return runLocalScan();
+      return NextResponse.json(
+        { status: "INVALID", message: "Database is not configured." },
+        { status: 503 }
+      );
     }
 
     if (!eventId || eventId === "ALL") {
@@ -394,14 +349,6 @@ export async function POST(request: Request) {
     const { data: pass, error: passError } = await passQuery.maybeSingle();
 
     if (passError || !pass) {
-      if (
-        passError?.code === "PGRST205" ||
-        parsedIdentifier.startsWith("a9f8b2c4") ||
-        cleanToken.includes("demo")
-      ) {
-        return runLocalScan();
-      }
-
       if (!isHexQrToken || scanMode !== "ENTRY") {
         scheduleBackground(async () => {
           try {
@@ -838,10 +785,7 @@ export async function DELETE(request: Request) {
       );
     }
 
-    // 1. Clear in-memory token set
-    localScannedTokens.clear();
-
-    // 2. If Supabase is connected, clear entry_logs and reset passes
+    // Reset entry_logs and passes in Supabase
     if (isSupabaseConfigured()) {
       try {
         const supabase = createAdminClient();

@@ -37,7 +37,7 @@ export const AdminSidebar: React.FC = () => {
   const pathname = usePathname();
   const [role, setRole] = useState<"super_admin" | "organizer" | "scanner" | null>(null);
   const [username, setUsername] = useState<string>("");
-  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   useEffect(() => {
     if (pathname === "/admin/login") {
@@ -116,14 +116,14 @@ export const AdminSidebar: React.FC = () => {
           },
         ];
 
-  // Auto-expand the submenu containing the active route
+  // Auto-expand only the submenu containing the active route (closing any other opened category)
   useEffect(() => {
-    for (const item of menuItems) {
-      if (item.children?.some((c) => pathname === c.href)) {
-        setOpenMenus((prev) => ({ ...prev, [item.id]: true }));
-      }
-    }
-  }, [pathname]);
+    const activeParent = menuItems.find((item) =>
+      item.children?.some((c) => pathname === c.href)
+    );
+    setOpenMenuId(activeParent ? activeParent.id : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, role]);
 
   if (pathname === "/admin/login") {
     return null;
@@ -138,7 +138,7 @@ export const AdminSidebar: React.FC = () => {
   };
 
   const toggleMenu = (id: string) => {
-    setOpenMenus((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenMenuId((prev) => (prev === id ? null : id));
   };
 
   const portalBadge =
@@ -176,6 +176,7 @@ export const AdminSidebar: React.FC = () => {
                 <Link
                   key={item.id}
                   href={item.href}
+                  onClick={() => setOpenMenuId(null)}
                   className={`flex items-center gap-2.5 px-3 py-2.5 rounded-input text-xs font-bold transition-all ${
                     isActive
                       ? "bg-accent-primary-soft text-[#B45309] border border-accent-primary/30 shadow-sm"
@@ -189,7 +190,7 @@ export const AdminSidebar: React.FC = () => {
             }
 
             const hasActiveChild = Boolean(item.children?.some((c) => pathname === c.href));
-            const isOpen = Boolean(openMenus[item.id]);
+            const isOpen = openMenuId === item.id;
 
             return (
               <div key={item.id} className="space-y-0.5">

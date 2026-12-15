@@ -19,30 +19,10 @@ export async function POST(request: Request) {
     }
 
     if (!isSupabaseConfigured()) {
-      // If real Razorpay key secret is configured, strictly verify signature
-      if (process.env.RAZORPAY_KEY_SECRET && signature && !signature.startsWith("sig_TEST")) {
-        const paymentProvider = getPaymentProvider();
-        const verification = await paymentProvider.verifyPayment({
-          orderId,
-          paymentId,
-          signature,
-        });
-
-        if (!verification.verified || verification.status !== "SUCCESS") {
-          return NextResponse.json(
-            { error: verification.errorMessage || "Payment signature verification failed." },
-            { status: 400 }
-          );
-        }
-      }
-
-      const passCode = generatePassCode();
-      return NextResponse.json({
-        success: true,
-        passId: "demo-pass-123",
-        passCode,
-        message: "Pass issued successfully.",
-      });
+      return NextResponse.json(
+        { error: "Database is not configured." },
+        { status: 503 }
+      );
     }
 
     const supabase = createAdminClient();
@@ -55,30 +35,10 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (payErr || !paymentRecord) {
-      // Fallback: If DB table not yet migrated, still verify Razorpay HMAC signature strictly
-      if (process.env.RAZORPAY_KEY_SECRET && signature && !signature.startsWith("sig_TEST")) {
-        const paymentProvider = getPaymentProvider();
-        const verification = await paymentProvider.verifyPayment({
-          orderId,
-          paymentId,
-          signature,
-        });
-
-        if (!verification.verified || verification.status !== "SUCCESS") {
-          return NextResponse.json(
-            { error: verification.errorMessage || "Payment signature verification failed." },
-            { status: 400 }
-          );
-        }
-      }
-
-      const passCode = generatePassCode();
-      return NextResponse.json({
-        success: true,
-        passId: "demo-pass-123",
-        passCode,
-        message: "Pass issued successfully.",
-      });
+      return NextResponse.json(
+        { error: "Payment record not found." },
+        { status: 404 }
+      );
     }
 
     const booking = paymentRecord.bookings as any;

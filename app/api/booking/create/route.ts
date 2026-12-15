@@ -6,7 +6,6 @@ import { getEmailProvider } from "@/lib/email";
 import { generateQrToken, generatePassCode } from "@/lib/qr/generate-qr";
 import { generatePassPdf } from "@/lib/pdf/generate-pass-pdf";
 import {
-  DEFAULT_AWS_EVENTS,
   computePassTier,
   formatEventDate,
   parseBookingFormConfig,
@@ -105,90 +104,11 @@ export async function POST(request: Request) {
       // Guest checkout proceeds cleanly
     }
 
-    // Demo fallback mode when Supabase API keys aren't configured
     if (!isSupabaseConfigured()) {
-      const demoEvent =
-        DEFAULT_AWS_EVENTS.find(
-          (e) => e.id === eventId || e.slug === eventSlug
-        ) || DEFAULT_AWS_EVENTS[0];
-
-      const cleanGender = demoEvent.collectGender ? (isValidGender(gender) ? gender : "Male") : null;
-      const cleanFoodOption = demoEvent.hasFoodOption
-        ? (foodOption && String(foodOption).trim()) || demoEvent.foodOptions[0] || "Regular"
-        : null;
-
-      const demoTier =
-        demoEvent.passTypes.find((pt) => pt.id === passTypeId) ||
-        demoEvent.passTypes[0];
-
-      const verifiedPrice = demoTier ? demoTier.effectivePrice : 249;
-      const passTypeName = demoTier ? demoTier.name : "Builder Pass";
-
-      // Free RSVP demo flow
-      if (verifiedPrice === 0) {
-        const passCode = generatePassCode();
-        return NextResponse.json({
-          success: true,
-          isFree: true,
-          passId: `demo-pass-${demoEvent.slug}`,
-          passCode,
-          eventId: demoEvent.id,
-          eventTitle: demoEvent.title,
-          passTypeName,
-          message: "Free RSVP pass confirmed.",
-        });
-      }
-
-      let orderId = `order_${cleanEnrollment.replace(/[^A-Z0-9]/g, "")}_${Date.now().toString().slice(-6)}`;
-      let keyId = process.env.RAZORPAY_KEY_ID || "rzp_test_placeholder";
-
-      if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
-        try {
-          const paymentProvider = getPaymentProvider();
-          const receiptId = `rcpt_${cleanEnrollment.replace(/[^A-Z0-9]/g, "")}_${Date.now().toString().slice(-6)}`;
-          const orderResult = await paymentProvider.createOrder({
-            amount: verifiedPrice,
-            currency: "INR",
-            receipt: receiptId,
-            notes: {
-              eventId: demoEvent.id,
-              eventTitle: demoEvent.title,
-              enrollmentId: cleanEnrollment,
-              studentName: cleanName,
-              branch: cleanDept,
-              gender: cleanGender || "",
-              foodOption: cleanFoodOption || "",
-              passTypeName,
-            },
-          });
-          orderId = orderResult.orderId;
-          keyId = orderResult.keyId || process.env.RAZORPAY_KEY_ID;
-        } catch (err: any) {
-          console.error("Razorpay order creation error:", err);
-        }
-      }
-
-      return NextResponse.json({
-        success: true,
-        isFree: false,
-        bookingId: `demo_booking_${Date.now()}`,
-        orderId,
-        amount: verifiedPrice,
-        currency: "INR",
-        keyId,
-        eventId: demoEvent.id,
-        eventTitle: demoEvent.title,
-        passTypeName,
-        attendee: {
-          fullName: cleanName,
-          enrollmentId: cleanEnrollment,
-          email: cleanEmail,
-          mobileNumber: cleanMobile,
-          department: cleanDept,
-          gender: cleanGender || "",
-          foodOption: cleanFoodOption || "",
-        },
-      });
+      return NextResponse.json(
+        { error: "Database is not configured." },
+        { status: 503 }
+      );
     }
 
     const supabase = createAdminClient();

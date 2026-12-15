@@ -19,30 +19,7 @@ export async function GET(
     }
 
     if (!isSupabaseConfigured()) {
-      const displayCode = passId.startsWith("TCP26-") || passId.startsWith("CP") || passId.startsWith("AWS") ? passId : "AWS26-7K9M2X";
-      const pdfBuffer = await generatePassPdf({
-        passCode: displayCode,
-        qrToken: displayCode,
-        attendeeName: "Riya Patel",
-        enrollmentId: "AWS-2026-01",
-        passTypeName: "AWS All-Access Pass",
-        eventDate: "20 Dec 2026",
-        eventTime: "9:00 AM Onwards",
-        venueName: "LJIET Auditorium",
-        venueLocation: "Ahmedabad",
-        department: "Cloud & DevOps",
-        mobileNumber: "98765 43210",
-        foodOption: "Regular",
-      });
-
-      const response = new NextResponse(pdfBuffer as any);
-      response.headers.set("Content-Type", "application/pdf");
-      response.headers.set(
-        "Content-Disposition",
-        `attachment; filename="AWS-SBG-LJIET-${displayCode}.pdf"`
-      );
-      response.headers.set("Cache-Control", "no-store, max-age=0");
-      return response;
+      return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
     }
 
     const supabase = createAdminClient();
@@ -77,32 +54,6 @@ export async function GET(
     }
 
     if (error || !pass) {
-      if (passId === "demo-pass-123" || error?.code === "PGRST205" || passId.startsWith("demo")) {
-        const displayCode = passId.startsWith("TCP26-") || passId.startsWith("CP") || passId.startsWith("AWS") ? passId : "AWS26-7K9M2X";
-        const pdfBuffer = await generatePassPdf({
-          passCode: displayCode,
-          qrToken: displayCode,
-          attendeeName: "Riya Patel",
-          enrollmentId: "AWS-2026-01",
-          passTypeName: "AWS All-Access Pass",
-          eventDate: "20 Dec 2026",
-          eventTime: "9:00 AM Onwards",
-          venueName: "LJIET Auditorium",
-          venueLocation: "Ahmedabad",
-          department: "Cloud & DevOps",
-          mobileNumber: "98765 43210",
-          foodOption: "Regular",
-        });
-
-        const response = new NextResponse(pdfBuffer as any);
-        response.headers.set("Content-Type", "application/pdf");
-        response.headers.set(
-          "Content-Disposition",
-          `attachment; filename="AWS-SBG-LJIET-${displayCode}.pdf"`
-        );
-        response.headers.set("Cache-Control", "no-store, max-age=0");
-        return response;
-      }
       return NextResponse.json({ error: "Pass not found" }, { status: 404 });
     }
 

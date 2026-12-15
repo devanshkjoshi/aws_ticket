@@ -356,8 +356,14 @@ export async function executeDatabaseCleanup(
         (await supabase.from("email_templates").delete({ count: "exact" }).eq("event_id", eventId)).count || 0;
       deleted.passTypes =
         (await supabase.from("pass_types").delete({ count: "exact" }).eq("event_id", eventId)).count || 0;
-      deleted.events =
-        (await supabase.from("events").delete({ count: "exact" }).eq("id", eventId)).count || 0;
+      const { count: eventsDelCount, error: eventDelErr } = await supabase
+        .from("events")
+        .delete({ count: "exact" })
+        .eq("id", eventId);
+      if (eventDelErr) {
+        throw new Error(`Failed to delete event row: ${eventDelErr.message}`);
+      }
+      deleted.events = eventsDelCount || 0;
     } else {
       // Clear default stats/sync timestamps on kept forms
       await supabase

@@ -146,20 +146,25 @@ export default function AdminEventsManagerPage() {
   };
 
   const handleDeleteOrArchive = async (ev: AwsEventItem) => {
-    if (!window.confirm(`Delete or archive "${ev.title}"? Events with bookings will be archived safely.`)) {
+    const isAlreadyArchived = ev.status === "ARCHIVED";
+    const promptMsg = isAlreadyArchived
+      ? `"${ev.title}" is already archived. Permanently delete this event AND all of its registrations, passes, forms, and logs? This cannot be undone.`
+      : `Delete or archive "${ev.title}"? Events with registrations will be archived safely first (click trash again on an archived event to permanently delete).`;
+
+    if (!window.confirm(promptMsg)) {
       return;
     }
+
     try {
-      const res = await fetch(`/api/admin/events?id=${encodeURIComponent(ev.id)}`, {
-        method: "DELETE",
-      });
+      const url = `/api/admin/events?id=${encodeURIComponent(ev.id)}${isAlreadyArchived ? "&force=true" : ""}`;
+      const res = await fetch(url, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to delete");
       setFeedback({
         type: "success",
-        text: data.archived ? `"${ev.title}" archived.` : `"${ev.title}" deleted.`,
+        text: data.message || (data.archived ? `"${ev.title}" archived.` : `"${ev.title}" deleted.`),
       });
-      fetchEvents();
+      await fetchEvents();
     } catch (err: any) {
       setFeedback({ type: "error", text: err.message });
     }
@@ -213,6 +218,21 @@ export default function AdminEventsManagerPage() {
 
       {loading && events.length === 0 ? (
         <CardsGridSkeleton count={4} colsClass="grid-cols-1 md:grid-cols-2" />
+      ) : events.length === 0 ? (
+        <div className="bg-white border border-border-subtle rounded-card p-10 text-center shadow-subtle">
+          <p className="text-sm font-bold text-content-primary">No events in database yet</p>
+          <p className="text-xs text-content-muted mt-1 mb-4">
+            Create your first AWS event to start accepting registrations and issuing passes.
+          </p>
+          <Button
+            onClick={() => setShowCreateModal(true)}
+            size="sm"
+            pill={false}
+            icon={<Plus className="w-4 h-4" />}
+          >
+            Create Event
+          </Button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {events.map((ev) => (

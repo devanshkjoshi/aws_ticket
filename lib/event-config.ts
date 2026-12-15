@@ -676,320 +676,7 @@ export const DEFAULT_INCLUSIONS: InclusionItem[] = [
   { title: "Swag & Meals", subtitle: "Lunch & goodies", icon: "Utensils" },
 ];
 
-export const DEFAULT_AWS_EVENTS: AwsEventItem[] = [
-  {
-    id: "evt-cloud-ignite-2026",
-    slug: "cloud-ignite-2026",
-    title: "Cloud Ignite — AWS Architecture Summit",
-    subtitle: "Flagship LJIET AWS Student Builder Group Keynote & Hands-On Cloud Expo",
-    category: "Cloud Ignite",
-    description:
-      "Learn AWS Well-Architected best practices, EC2 & VPC fundamentals, and cloud career pathways directly from AWS Community Heroes and industry architects.",
-    tagline: DESIGN_TOKENS.event.tagline,
-    eyebrow: DESIGN_TOKENS.event.eyebrow,
-    eventDate: "2026-12-20",
-    eventTime: "9:00 AM Onwards",
-    venueName: "LJIET Auditorium",
-    venueLocation: "Ahmedabad",
-    venueMapUrl: "https://maps.google.com",
-    bannerImageUrl: "/assets/aws-banner.svg",
-    salesStartAt: "2026-11-01T00:00:00+05:30",
-    salesEndAt: "2026-12-20T09:00:00+05:30",
-    isSalesActive: true,
-    status: "PUBLISHED",
-    isFeatured: true,
-    totalCapacity: 300,
-    soldCount: 0,
-    availablePasses: 300,
-    lowestPrice: 249,
-    passTypes: [
-      computePassTier({
-        id: "pt-cloud-ignite-builder",
-        event_id: "evt-cloud-ignite-2026",
-        name: "Builder Pass",
-        description: "Access to Cloud Ignite keynotes, architecture labs, lunch & AWS swag.",
-        price: 399,
-        early_bird_price: 249,
-        early_bird_slots: 100,
-        early_bird_claimed: 0,
-        early_bird_deadline: "2026-12-16T23:59:59+05:30",
-        capacity: 300,
-        sold_count: 0,
-        is_active: true,
-      }),
-      computePassTier({
-        id: "pt-cloud-ignite-vip",
-        event_id: "evt-cloud-ignite-2026",
-        name: "VIP Architect Pass",
-        description: "Priority front-row seating, speaker networking & full AWS swag kit.",
-        price: 699,
-        capacity: 50,
-        sold_count: 0,
-        is_active: true,
-      }),
-    ],
-    schedule: [
-      {
-        time: "09:00 AM",
-        title: "AWS Builder Check-In & Expo",
-        desc: "Badge pickup, LJIET chapter welcome & AWS Community booths.",
-        track: "Cloud Ignite",
-        awsService: "AWS Community",
-      },
-      {
-        time: "10:00 AM",
-        title: "Keynote: Architecting Resilient Cloud Apps",
-        desc: "High-availability patterns using Amazon EC2, ALB, Auto Scaling & CloudFront.",
-        track: "Cloud Ignite",
-        awsService: "Amazon EC2 · CloudFront",
-      },
-      {
-        time: "11:45 AM",
-        title: "Building Production APIs on AWS",
-        desc: "Live architecture walkthrough with Amazon API Gateway, Lambda & DynamoDB.",
-        track: "Cloud Ignite",
-        awsService: "AWS Lambda · DynamoDB",
-      },
-    ],
-    faqs: DEFAULT_FAQS,
-    inclusions: DEFAULT_INCLUSIONS,
-    tracks: [
-      { name: "Cloud Ignite", badge: "Main Stage", description: "Keynotes & Well-Architected sessions" },
-    ],
-    hasFoodOption: true,
-    foodOptions: ["Regular", "Jain"],
-    collectGender: true,
-    customFields: [],
-    extraInfo: "",
-    contactEmail: "aws.sbg.ljiet@gmail.com",
-    contactPhone: "",
-    contactInstagram: "@aws_sbg_ljiet",
-    formattedDate: formatEventDate("2026-12-20"),
-    countdownTarget: computeCountdownTarget("2026-12-20", "9:00 AM Onwards"),
-  },
-  {
-    id: "evt-netflix-n-build-2026",
-    slug: "netflix-n-build-2026",
-    title: "Netflix N Build — Serverless Streaming on AWS",
-    subtitle: "Build scalable media & event-driven apps with AWS Lambda, S3 & CloudFront",
-    category: "Netflix N Build",
-    description:
-      "Hands-on buildathon where you architect and deploy a cloud-native media streaming backend powered by Amazon S3, CloudFront, AWS Lambda, and DynamoDB.",
-    tagline: DESIGN_TOKENS.event.tagline,
-    eyebrow: DESIGN_TOKENS.event.eyebrow,
-    eventDate: "2026-12-27",
-    eventTime: "10:00 AM Onwards",
-    venueName: "LJIET Innovation Lab 302",
-    venueLocation: "Ahmedabad",
-    venueMapUrl: "https://maps.google.com",
-    bannerImageUrl: "/assets/aws-banner.svg",
-    salesStartAt: "2026-11-01T00:00:00+05:30",
-    salesEndAt: "2026-12-27T10:00:00+05:30",
-    isSalesActive: true,
-    status: "PUBLISHED",
-    isFeatured: false,
-    totalCapacity: 150,
-    soldCount: 0,
-    availablePasses: 150,
-    lowestPrice: 199,
-    passTypes: [
-      computePassTier({
-        id: "pt-netflix-workshop",
-        event_id: "evt-netflix-n-build-2026",
-        name: "Workshop Pass",
-        description: "Hands-on Netflix N Build lab seat, AWS sandbox & refreshments.",
-        price: 199,
-        capacity: 150,
-        sold_count: 0,
-        is_active: true,
-      }),
-    ],
-    schedule: [
-      {
-        time: "10:00 AM",
-        title: "Media Storage & CDN Deep Dive",
-        desc: "Design global content delivery with Amazon S3 and Amazon CloudFront.",
-        track: "Netflix N Build",
-        awsService: "Amazon S3 · CloudFront",
-      },
-      {
-        time: "11:30 AM",
-        title: "Serverless Video Metadata Pipeline",
-        desc: "Trigger AWS Lambda functions via S3 Events and EventBridge.",
-        track: "Netflix N Build",
-        awsService: "AWS Lambda · EventBridge",
-      },
-    ],
-    faqs: DEFAULT_FAQS,
-    inclusions: [
-      { title: "Guided Build", subtitle: "S3 + CloudFront", icon: "Terminal" },
-      { title: "AWS Sandbox", subtitle: "No card needed", icon: "Cloud" },
-      { title: "Certificate", subtitle: "Completion badge", icon: "Cpu" },
-      { title: "Refreshments", subtitle: "Snacks included", icon: "Utensils" },
-    ],
-    tracks: [
-      { name: "Netflix N Build", badge: "Buildathon", description: "Serverless streaming lab" },
-    ],
-    hasFoodOption: false,
-    foodOptions: ["Regular", "Jain"],
-    collectGender: true,
-    customFields: [],
-    extraInfo: "",
-    contactEmail: "aws.sbg.ljiet@gmail.com",
-    contactPhone: "",
-    contactInstagram: "@aws_sbg_ljiet",
-    formattedDate: formatEventDate("2026-12-27"),
-    countdownTarget: computeCountdownTarget("2026-12-27", "10:00 AM Onwards"),
-  },
-  {
-    id: "evt-aws-cert-jam-2026",
-    slug: "aws-certification-jam-2026",
-    title: "AWS Certification Roadmap & Study Jam",
-    subtitle: "Free guided path to AWS Certified Cloud Practitioner & Solutions Architect",
-    category: "AWS Certification",
-    description:
-      "Interactive prep clinic covering AWS exam blueprints, IAM/billing scenarios, mock practice quizzes, and study strategies led by certified LJIET builders.",
-    tagline: DESIGN_TOKENS.event.tagline,
-    eyebrow: DESIGN_TOKENS.event.eyebrow,
-    eventDate: "2027-01-10",
-    eventTime: "2:00 PM Onwards",
-    venueName: "LJIET Seminar Hall B",
-    venueLocation: "Ahmedabad",
-    venueMapUrl: "https://maps.google.com",
-    bannerImageUrl: "/assets/aws-banner.svg",
-    salesStartAt: "2026-11-01T00:00:00+05:30",
-    salesEndAt: "2027-01-10T14:00:00+05:30",
-    isSalesActive: true,
-    status: "PUBLISHED",
-    isFeatured: false,
-    totalCapacity: 200,
-    soldCount: 0,
-    availablePasses: 200,
-    lowestPrice: 0,
-    passTypes: [
-      computePassTier({
-        id: "pt-cert-free",
-        event_id: "evt-aws-certification-jam-2026",
-        name: "Free RSVP Pass",
-        description: "Free community seat for AWS Certification Roadmap & Study Jam.",
-        price: 0,
-        capacity: 200,
-        sold_count: 0,
-        is_active: true,
-      }),
-    ],
-    schedule: [
-      {
-        time: "02:00 PM",
-        title: "CLF-C02 & SAA-C03 Blueprint Breakdown",
-        desc: "Weightage, core AWS services, and exam-day tips.",
-        track: "AWS Certification",
-        awsService: "AWS Training & Certification",
-      },
-      {
-        time: "03:15 PM",
-        title: "Live Practice Quiz & Q&A",
-        desc: "Solve real scenario questions on IAM, VPC, S3 & pricing models.",
-        track: "AWS Certification",
-        awsService: "AWS IAM · VPC · S3",
-      },
-    ],
-    faqs: DEFAULT_FAQS,
-    inclusions: [
-      { title: "Exam Roadmap", subtitle: "CLF-C02 & SAA-C03", icon: "Cloud" },
-      { title: "Mock Quiz", subtitle: "Live walkthrough", icon: "Terminal" },
-      { title: "Study Kit", subtitle: "Cheat sheets", icon: "Cpu" },
-      { title: "Free RSVP", subtitle: "Zero fee", icon: "Utensils" },
-    ],
-    tracks: [
-      { name: "AWS Certification", badge: "Study Jam", description: "CLF-C02 & SAA-C03 prep" },
-    ],
-    hasFoodOption: false,
-    foodOptions: ["Regular", "Jain"],
-    collectGender: true,
-    customFields: [],
-    extraInfo: "",
-    contactEmail: "aws.sbg.ljiet@gmail.com",
-    contactPhone: "",
-    contactInstagram: "@aws_sbg_ljiet",
-    formattedDate: formatEventDate("2027-01-10"),
-    countdownTarget: computeCountdownTarget("2027-01-10", "2:00 PM Onwards"),
-  },
-  {
-    id: "evt-genai-bedrock-2026",
-    slug: "genai-bedrock-gameday-2026",
-    title: "GenAI on Amazon Bedrock & AWS GameDay",
-    subtitle: "Build RAG agents on Amazon Bedrock and compete in a live AWS GameDay challenge",
-    category: "GenAI & Serverless",
-    description:
-      "Full-day practical track combining Generative AI workflows on Amazon Bedrock with an action-packed AWS GameDay troubleshooting competition.",
-    tagline: DESIGN_TOKENS.event.tagline,
-    eyebrow: DESIGN_TOKENS.event.eyebrow,
-    eventDate: "2027-01-24",
-    eventTime: "9:30 AM Onwards",
-    venueName: "LJIET Main Auditorium",
-    venueLocation: "Ahmedabad",
-    venueMapUrl: "https://maps.google.com",
-    bannerImageUrl: "/assets/aws-banner.svg",
-    salesStartAt: "2026-11-01T00:00:00+05:30",
-    salesEndAt: "2027-01-24T09:30:00+05:30",
-    isSalesActive: true,
-    status: "PUBLISHED",
-    isFeatured: false,
-    totalCapacity: 120,
-    soldCount: 0,
-    availablePasses: 120,
-    lowestPrice: 249,
-    passTypes: [
-      computePassTier({
-        id: "pt-genai-gameday",
-        event_id: "evt-genai-bedrock-gameday-2026",
-        name: "GenAI & GameDay Pass",
-        description: "Full-day Amazon Bedrock workshop + AWS GameDay competition + lunch.",
-        price: 299,
-        early_bird_price: 249,
-        early_bird_slots: 40,
-        early_bird_claimed: 0,
-        early_bird_deadline: "2027-01-15T23:59:59+05:30",
-        capacity: 120,
-        sold_count: 0,
-        is_active: true,
-      }),
-    ],
-    schedule: [
-      {
-        time: "09:30 AM",
-        title: "Generative AI with Amazon Bedrock",
-        desc: "Build RAG pipelines and Knowledge Bases on Amazon Bedrock.",
-        track: "GenAI & Serverless",
-        awsService: "Amazon Bedrock · OpenSearch",
-      },
-      {
-        time: "01:30 PM",
-        title: "AWS GameDay Team Challenge",
-        desc: "Diagnose live AWS outages and scale workloads under pressure.",
-        track: "GenAI & Serverless",
-        awsService: "AWS GameDay · CloudWatch",
-      },
-    ],
-    faqs: DEFAULT_FAQS,
-    inclusions: DEFAULT_INCLUSIONS,
-    tracks: [
-      { name: "GenAI & Bedrock", badge: "AI Track", description: "Amazon Bedrock RAG agents" },
-      { name: "AWS GameDay", badge: "Competition", description: "Live incident troubleshooting" },
-    ],
-    hasFoodOption: true,
-    foodOptions: ["Regular", "Jain"],
-    collectGender: true,
-    customFields: [],
-    extraInfo: "",
-    contactEmail: "aws.sbg.ljiet@gmail.com",
-    contactPhone: "",
-    contactInstagram: "@aws_sbg_ljiet",
-    formattedDate: formatEventDate("2027-01-24"),
-    countdownTarget: computeCountdownTarget("2027-01-24", "9:30 AM Onwards"),
-  },
-];
+export const DEFAULT_AWS_EVENTS: AwsEventItem[] = [];
 
 export const DEFAULT_EVENT_CONFIG: EventConfig = {
   eventName: DESIGN_TOKENS.event.name,
@@ -1036,7 +723,7 @@ export const DEFAULT_EVENT_CONFIG: EventConfig = {
 
 async function queryEventsFromDb(includeAllStatuses: boolean): Promise<AwsEventItem[]> {
   if (!isSupabaseConfigured()) {
-    return DEFAULT_AWS_EVENTS;
+    return [];
   }
 
   try {
@@ -1052,8 +739,12 @@ async function queryEventsFromDb(includeAllStatuses: boolean): Promise<AwsEventI
     }
 
     const { data: eventsRows, error } = await query;
-    if (error || !eventsRows || eventsRows.length === 0) {
-      return DEFAULT_AWS_EVENTS;
+    if (error) {
+      console.error("Error querying events table:", error.message);
+      return [];
+    }
+    if (!eventsRows || eventsRows.length === 0) {
+      return [];
     }
 
     return eventsRows.map((ev: any) => {
@@ -1066,7 +757,7 @@ async function queryEventsFromDb(includeAllStatuses: boolean): Promise<AwsEventI
     });
   } catch (err) {
     console.error("Error loading multi-event catalog:", err);
-    return DEFAULT_AWS_EVENTS;
+    return [];
   }
 }
 
@@ -1105,7 +796,7 @@ export async function getEventsList(options?: {
 export async function getEventBySlugOrId(slugOrId?: string | null): Promise<AwsEventItem | null> {
   const list = await getEventsList();
   if (!slugOrId) {
-    return list.find((e) => e.isFeatured) || list[0] || DEFAULT_AWS_EVENTS[0];
+    return list.find((e) => e.isFeatured) || list[0] || null;
   }
 
   const fromList = list.find((e) => e.slug === slugOrId || e.id === slugOrId);
@@ -1114,7 +805,7 @@ export async function getEventBySlugOrId(slugOrId?: string | null): Promise<AwsE
   }
 
   if (!isSupabaseConfigured()) {
-    return DEFAULT_AWS_EVENTS.find((e) => e.slug === slugOrId || e.id === slugOrId) || null;
+    return null;
   }
 
   try {
@@ -1129,7 +820,7 @@ export async function getEventBySlugOrId(slugOrId?: string | null): Promise<AwsE
 
     const { data: ev, error } = await query.maybeSingle();
     if (error || !ev) {
-      return DEFAULT_AWS_EVENTS.find((e) => e.slug === slugOrId || e.id === slugOrId) || null;
+      return null;
     }
 
     const nestedPasses = Array.isArray(ev.pass_types)
@@ -1137,7 +828,7 @@ export async function getEventBySlugOrId(slugOrId?: string | null): Promise<AwsE
       : [];
     return mapDbEventToItem(ev, nestedPasses);
   } catch {
-    return DEFAULT_AWS_EVENTS.find((e) => e.slug === slugOrId || e.id === slugOrId) || null;
+    return null;
   }
 }
 

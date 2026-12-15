@@ -2,8 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
 import { getAdminSession, ADMIN_COOKIE_NAME } from "@/lib/admin/auth";
-import { getEventsList, DEFAULT_AWS_EVENTS } from "@/lib/event-config";
+import { getEventsList } from "@/lib/event-config";
 import { NO_STORE_HEADERS, revalidateAllEventRoutes } from "@/lib/cache-revalidate";
+import { executeDatabaseCleanup } from "@/lib/services/database-cleanup";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -34,7 +37,7 @@ export async function GET() {
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
-      { success: true, events: DEFAULT_AWS_EVENTS, source: "defaults" },
+      { success: true, events: [], source: "database_unconfigured" },
       { headers: NO_STORE_HEADERS }
     );
   }
@@ -406,30 +409,87 @@ export async function DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "Event ID is required." }, { status: 400 });
+    const force = searchParams.get("force") === "true";
+
+    if (!id || !UUID_RE.test(id)) {
+      return NextResponse.json(
+        { error: "A valid database Event ID is required (built-in placeholder defaults cannot be deleted)." },
+        { status: 400 }
+      );
     }
 
     const supabase = createAdminClient();
-    const { count } = await supabase
-      .from("bookings")
-      .select("*", { count: "exact", head: true })
-      .eq("event_id", id);
+    const { data: evRow, error: evLookupErr } = await supabase
+      .from("events")
+      .select("id, title, slug, status")
+      .eq("id", id)
+      .maybeSingle();
 
-    if ((count || 0) > 0) {
-      await supabase
+    if (evLookupErr) {
+      throw new Error(evLookupErr.message);
+    }
+    if (!evRow) {
+      return NextResponse.json({ error: "Event not found." }, { status: 404 });
+    }
+
+    const [
+      { count: bookingsCount, error: bErr },
+      { count: passesCount, error: pErr },
+    ] = await Promise.all([
+      supabase.from("bookings").select("id", { count: "exact", head: true }).eq("event_id", id),
+      supabase.from("passes").select("id", { count: "exact", head: true }).eq("event_id", id),
+    ]);
+
+    if (bErr) throw new Error(bErr.message);
+    if (pErr) throw new Error(pErr.message);
+
+    const hasRecords = (bookingsCount || 0) > 0 || (passesCount || 0) > 0;
+
+    if (hasRecords && !force) {
+      const { error: archiveErr } = await supabase
         .from("events")
         .update({ status: "ARCHIVED", is_sales_active: false, updated_at: new Date().toISOString() })
         .eq("id", id);
-      revalidateAllEventRoutes();
+
+      if (archiveErr) {
+        throw new Error(archiveErr.message);
+      }
+
+      revalidateAllEventRoutes(evRow.slug);
       return NextResponse.json(
-        { success: true, archived: true, message: "Event archived (has existing bookings)." },
+        {
+          success: true,
+          archived: true,
+          alreadyArchived: evRow.status === "ARCHIVED",
+          message: `Event archived because it has ${bookingsCount || 0} registration(s) and ${passesCount || 0} pass(es).`,
+        },
         { headers: NO_STORE_HEADERS }
       );
     }
 
-    await supabase.from("events").delete().eq("id", id);
-    revalidateAllEventRoutes();
+    if (hasRecords && force) {
+      await executeDatabaseCleanup({
+        scope: "event",
+        mode: "entire_event",
+        eventId: id,
+        includeAuditLogs: true,
+        confirmText: "DELETE EVENT",
+      });
+      return NextResponse.json(
+        { success: true, deleted: true, message: `"${evRow.title}" and all linked data permanently deleted.` },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
+    // No bookings or passes: clean child setup tables then delete the event row explicitly checking errors
+    await executeDatabaseCleanup({
+      scope: "event",
+      mode: "entire_event",
+      eventId: id,
+      includeAuditLogs: false,
+      confirmText: "DELETE EVENT",
+    });
+
     return NextResponse.json({ success: true, deleted: true }, { headers: NO_STORE_HEADERS });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Failed to delete event." }, { status: 500 });

@@ -14,27 +14,7 @@ export async function GET(
     }
 
     if (!isSupabaseConfigured()) {
-      const displayCode = passId.startsWith("TCP26-") || passId.startsWith("CP") || passId.startsWith("AWS") ? passId : "AWS26-7K9M2X";
-      return NextResponse.json({
-        pass: {
-          id: passId,
-          passCode: displayCode,
-          qrToken: displayCode,
-          attendeeName: "Riya Patel",
-          enrollmentId: "AWS-2026-01",
-          department: "Cloud & DevOps",
-          mobileNumber: "98765 43210",
-          foodOption: "Regular (Veg)",
-          passTypeName: "AWS All-Access Pass",
-          entryStatus: "NOT_ENTERED",
-          status: "ACTIVE",
-          enteredAt: null,
-          eventDate: "20 Dec 2026",
-          eventTime: "9:00 AM Onwards",
-          venueName: "LJIET Auditorium",
-          venueLocation: "Ahmedabad",
-        },
-      });
+      return NextResponse.json({ error: "Database is not configured." }, { status: 503 });
     }
 
     const supabase = createAdminClient();
@@ -54,29 +34,6 @@ export async function GET(
     const { data: pass, error } = await query.maybeSingle();
 
     if (error || !pass) {
-      if (passId === "demo-pass-123" || error?.code === "PGRST205" || passId.startsWith("demo")) {
-        const displayCode = passId.startsWith("TCP26-") || passId.startsWith("CP") || passId.startsWith("AWS") ? passId : "AWS26-7K9M2X";
-        return NextResponse.json({
-          pass: {
-            id: passId,
-            passCode: displayCode,
-            qrToken: displayCode,
-            attendeeName: "Riya Patel",
-            enrollmentId: "AWS-2026-01",
-            department: "Cloud & DevOps",
-            mobileNumber: "98765 43210",
-            foodOption: "Regular (Veg)",
-            passTypeName: "AWS All-Access Pass",
-            entryStatus: "NOT_ENTERED",
-            status: "ACTIVE",
-            enteredAt: null,
-            eventDate: "20 Dec 2026",
-            eventTime: "9:00 AM Onwards",
-            venueName: "LJIET Auditorium",
-            venueLocation: "Ahmedabad",
-          },
-        });
-      }
       return NextResponse.json({ error: "Pass not found" }, { status: 404 });
     }
 
