@@ -545,7 +545,7 @@ export async function POST(request: Request) {
             eventDate: eventDateStr,
             eventTime: targetEvent?.event_time || "9:00 AM Onwards",
             venueName: targetEvent?.venue_name || "LJIET Auditorium",
-            venueLocation: targetEvent?.venue_location || "Ahmedabad",
+            venueLocation: targetEvent?.venue_location ?? "",
             department: cleanDept,
             mobileNumber: cleanMobile,
             selectedTrack: typeof selectedTrack === "string" ? selectedTrack.trim() : "",

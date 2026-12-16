@@ -577,7 +577,7 @@ function mapDbEventToItem(
     eventDate: ev.event_date || "2026-12-20",
     eventTime: ev.event_time || "9:00 AM Onwards",
     venueName: ev.venue_name || "LJIET Auditorium",
-    venueLocation: ev.venue_location || "Ahmedabad",
+    venueLocation: (ev.venue_location || "").trim(),
     venueMapUrl: ev.venue_map_url || "https://maps.google.com",
     bannerImageUrl: ev.banner_image_url || "/assets/aws-banner.svg",
     salesStartAt: ev.sales_start_at || "2026-11-01T00:00:00+05:30",

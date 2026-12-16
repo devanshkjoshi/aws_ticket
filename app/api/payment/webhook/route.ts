@@ -145,7 +145,7 @@ export async function POST(request: Request) {
                 eventDate: eventDateStr,
                 eventTime: eventInfo?.event_time || "9:00 AM Onwards",
                 venueName: eventInfo?.venue_name || "LJIET Auditorium",
-                venueLocation: eventInfo?.venue_location || "Ahmedabad",
+                venueLocation: eventInfo?.venue_location ?? "",
                 department: booking.department || "Cloud & DevOps",
                 mobileNumber: booking.mobile_number || "",
                 selectedTrack: booking.selected_track || "",

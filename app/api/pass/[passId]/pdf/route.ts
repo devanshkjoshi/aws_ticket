@@ -104,7 +104,7 @@ export async function GET(
       eventDate: eventDateStr,
       eventTime: evInfo?.event_time || "9:00 AM Onwards",
       venueName: evInfo?.venue_name || "LJIET Auditorium",
-      venueLocation: evInfo?.venue_location || "Ahmedabad",
+      venueLocation: evInfo?.venue_location ?? "",
       department: booking?.department || "Cloud & DevOps",
       mobileNumber: booking?.mobile_number || "",
       foodOption: resolvedFoodOption,

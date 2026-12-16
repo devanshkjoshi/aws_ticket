@@ -200,7 +200,7 @@ export async function POST(request: NextRequest) {
         event_date: eventDate,
         event_time: (eventTime || "9:00 AM Onwards").trim(),
         venue_name: (venueName || "LJIET Auditorium").trim(),
-        venue_location: (venueLocation || "Ahmedabad").trim(),
+        venue_location: (venueLocation || "").trim(),
         venue_map_url: (venueMapUrl || "https://maps.google.com").trim(),
         banner_image_url: (bannerImageUrl || "/assets/aws-banner.svg").trim(),
         sales_start_at: salesStartAt || new Date().toISOString(),

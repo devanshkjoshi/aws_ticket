@@ -219,7 +219,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     eventDate = "2026-12-20",
     eventTime = "9:00 AM Onwards",
     venueName = "LJIET Auditorium",
-    venueLocation = "Ahmedabad",
+    venueLocation = "",
     eventCity,
     paidAmount,
     baseAmount,
@@ -240,11 +240,8 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   // Header city is always AHMEDABAD unless explicitly overridden via eventCity
   const cityHeader = (eventCity || "AHMEDABAD").trim().toUpperCase();
 
-  const cleanVenueLoc = (venueLocation || "Ahmedabad").trim();
-  const venueSubline =
-    cleanVenueLoc.includes(",") || /india/i.test(cleanVenueLoc)
-      ? cleanVenueLoc
-      : `${cleanVenueLoc}, India`;
+  // Only show exact text entered in event "Location / City" — no extra ", India" or fallback city
+  const venueSubline = (venueLocation || "").trim();
 
   const displayDate = formatBoardingPassDate(eventDate);
   const displayTime = formatBoardingPassTime(eventTime);
@@ -376,7 +373,9 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const addressStartY = lastVenueNameY + (isDenseLogistics ? 17 : 20);
   const addressLineGap = addressBlock.fontSize + 4;
   const lastAddressY =
-    addressStartY + Math.max(0, addressBlock.lines.length - 1) * addressLineGap;
+    addressBlock.lines.length > 0
+      ? addressStartY + (addressBlock.lines.length - 1) * addressLineGap
+      : lastVenueNameY;
 
   const timeStartY = valueStartY + 20;
   const timeLineGap = timeBlock.fontSize + 4;

@@ -69,7 +69,7 @@ export async function generatePassPdfForRecord(params: {
     eventDate: eventDateStr,
     eventTime: event?.event_time || "9:00 AM Onwards",
     venueName: event?.venue_name || "LJIET Auditorium",
-    venueLocation: event?.venue_location || "Ahmedabad",
+    venueLocation: event?.venue_location ?? "",
     department: booking?.department || "Cloud & DevOps",
     mobileNumber: booking?.mobile_number || "",
     foodOption: resolvedFood,

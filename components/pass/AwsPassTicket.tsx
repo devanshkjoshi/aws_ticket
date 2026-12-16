@@ -96,9 +96,10 @@ export const AwsPassTicket: React.FC<AwsPassTicketProps> = ({
     .join(" · ");
 
   const displayDateTime = `${eventDate} · ${eventTime} (IST)`;
-  const displayVenue = venueLocation && !venueName.includes(venueLocation)
-    ? `${venueName}, ${venueLocation}, India`
-    : venueName;
+  const displayVenue =
+    venueLocation && !venueName.includes(venueLocation)
+      ? `${venueName}, ${venueLocation}`
+      : venueName;
 
   const formattedPaymentDate = paymentDate || new Date().toISOString().split("T")[0];
   const displayTxnId = txnId || `AWS-${passCode}`;
