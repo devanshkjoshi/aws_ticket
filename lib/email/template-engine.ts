@@ -138,6 +138,94 @@ function sanitizeCssColor(color: string | undefined, fallback: string): string {
   return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v) ? v : fallback;
 }
 
+/**
+ * Validates and resolves an image URL for email rendering (supports https://, http://,
+ * cid:, site-relative /assets/... paths resolved against baseAppUrl, and safe raster data URIs).
+ */
+export function resolveEmailImageUrl(url: string | undefined, baseAppUrl?: string): string {
+  const clean = String(url || "").trim();
+  if (!clean) return "";
+  if (/^cid:[a-zA-Z0-9_.@+-]+$/i.test(clean)) return clean;
+  if (/^https?:\/\//i.test(clean)) return clean;
+  if (/^data:image\/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(clean)) {
+    return clean;
+  }
+  if (clean.startsWith("/") && !clean.startsWith("//")) {
+    const origin = (baseAppUrl || "").trim().replace(/\/+$/, "");
+    return origin ? `${origin}${clean}` : clean;
+  }
+  return "";
+}
+
+/**
+ * Strips executable markup (scripts, iframes, SVG, event handlers, javascript: URIs)
+ * while preserving email-safe formatting tags, inline styles, links, and images.
+ */
+export function sanitizeEmailHtml(rawHtml: string, baseAppUrl?: string): string {
+  let html = String(rawHtml || "");
+  if (!html.trim()) return "";
+
+  html = html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
+    .replace(/<object[\s\S]*?<\/object>/gi, "")
+    .replace(/<embed[\s\S]*?>/gi, "")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, "")
+    .replace(/<form[\s\S]*?<\/form>/gi, "");
+
+  // Remove inline event handlers (onclick=..., onerror=..., onload=..., etc.)
+  html = html.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+
+  // Neutralize javascript: / vbscript: / data:text/html in href & src
+  html = html.replace(
+    /\s(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (_m, attr: string, dqVal?: string, sqVal?: string) => {
+      const val = (dqVal ?? sqVal ?? "").trim();
+      if (attr.toLowerCase() === "src") {
+        const safeSrc = resolveEmailImageUrl(val, baseAppUrl);
+        return safeSrc ? ` src="${escapeHtml(safeSrc)}"` : ` src=""`;
+      }
+      if (/^(https?:\/\/|mailto:|tel:|#)/i.test(val) || val.startsWith("/")) {
+        const resolvedHref =
+          val.startsWith("/") && !val.startsWith("//") && baseAppUrl
+            ? `${baseAppUrl.replace(/\/+$/, "")}${val}`
+            : val;
+        return ` href="${escapeHtml(resolvedHref)}"`;
+      }
+      return ` href="#"`;
+    }
+  );
+
+  // Strip CSS expression() / url(javascript:...) inside inline style attributes
+  html = html.replace(/style\s*=\s*"([^"]*)"/gi, (_m, styleVal: string) => {
+    const cleaned = styleVal
+      .replace(/expression\s*\([^)]*\)/gi, "")
+      .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, "");
+    return `style="${cleaned}"`;
+  });
+
+  return html;
+}
+
+/**
+ * Converts plain-text lines (separated by blank lines) into rich HTML paragraphs
+ * so users switching into the Rich Text Editor keep their existing message structure.
+ */
+export function plainTextToRichHtml(plainText: string): string {
+  const clean = String(plainText || "").trim();
+  if (!clean) return "<p></p>";
+  return clean
+    .split(/\n{2,}/)
+    .map((block) => {
+      const escaped = block
+        .split("\n")
+        .map((line) => escapeHtml(line))
+        .join("<br />");
+      return `<p style="margin:0 0 12px 0;">${escaped}</p>`;
+    })
+    .join("");
+}
+
 export function wrapTransactionalEmailHtml(params: {
   title: string;
   eyebrow?: string;
@@ -147,6 +235,7 @@ export function wrapTransactionalEmailHtml(params: {
   badgeStyle?: "success" | "info" | "warning" | "danger";
   bodyHtml: string;
   theme?: Partial<EmailThemeConfig> | null;
+  baseAppUrl?: string;
 }): string {
   const t = mergeEmailTheme(params.theme);
   const outerBg = sanitizeCssColor(t.outerBackgroundColor, "#F1F5F9");
@@ -169,12 +258,20 @@ export function wrapTransactionalEmailHtml(params: {
   const badgeStyle = params.badgeStyle || "success";
   const resolvedEyebrow = params.eyebrow || t.eyebrowText;
   const badgeLabel = params.badgeText || (t.showStatusBadge ? t.defaultBadgeText : "");
+  const resolvedLogoUrl = t.showHeaderLogo
+    ? resolveEmailImageUrl(t.headerLogoUrl, params.baseAppUrl)
+    : "";
+  const clampedLogoHeight = Math.min(96, Math.max(20, Number(t.headerLogoHeight || 40)));
+  const headerLogoHtml = resolvedLogoUrl
+    ? `<div style="margin:0 0 12px 0;${t.headerStyle === "banner" ? "text-align:center;" : "text-align:left;"}"><img src="${escapeHtml(resolvedLogoUrl)}" alt="${escapeHtml(resolvedEyebrow || "Event Logo")}" style="max-height:${clampedLogoHeight}px;height:${clampedLogoHeight}px;width:auto;max-width:240px;display:inline-block;border:0;outline:none;text-decoration:none;border-radius:6px;" /></div>`
+    : "";
 
   const headerSection =
     t.headerStyle === "banner"
       ? `
           <tr>
             <td style="background:${headerBg};padding:24px 26px 22px 26px;text-align:center;border-bottom:3px solid ${accent};">
+              ${headerLogoHtml}
               <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:${eyebrowClr};font-weight:800;margin-bottom:8px;">
                 ${escapeHtml(resolvedEyebrow)}
               </div>
@@ -191,6 +288,7 @@ export function wrapTransactionalEmailHtml(params: {
       : `
           <tr>
             <td style="background:${cardBg};padding:22px 24px 16px 24px;border-top:3px solid ${accent};border-bottom:1px solid #F1F5F9;">
+              ${headerLogoHtml}
               <div style="font-size:12px;color:${eyebrowClr};font-weight:700;margin-bottom:4px;">
                 ${escapeHtml(resolvedEyebrow)}
               </div>
@@ -257,6 +355,7 @@ export function renderEmailTemplate(params: {
   ctaUrl?: string;
   ctaLabel?: string;
   theme?: Partial<EmailThemeConfig> | null;
+  baseAppUrl?: string;
 }): { subject: string; text: string; html: string } {
   const {
     subject,
@@ -268,6 +367,7 @@ export function renderEmailTemplate(params: {
     ctaUrl,
     ctaLabel,
     theme,
+    baseAppUrl,
   } = params;
 
   const t = mergeEmailTheme(theme);
@@ -281,42 +381,6 @@ export function renderEmailTemplate(params: {
 
   const renderedSubject = interpolateString(subject, variables, false).trim();
   const renderedText = interpolateString(bodyText, variables, false);
-
-  if (bodyHtml && bodyHtml.trim()) {
-    const interpolatedCustom = interpolateString(bodyHtml, variables, true);
-    if (/^\s*(<!doctype|<html)/i.test(interpolatedCustom)) {
-      return {
-        subject: renderedSubject,
-        text: renderedText,
-        html: interpolatedCustom,
-      };
-    }
-    const htmlWrapped = wrapTransactionalEmailHtml({
-      title: renderedSubject,
-      heading: variables.event_name || "AWS Student Builder Group Event",
-      badgeText,
-      badgeStyle,
-      bodyHtml: interpolatedCustom,
-      theme: t,
-    });
-    return {
-      subject: renderedSubject,
-      text: renderedText,
-      html: htmlWrapped,
-    };
-  }
-
-  // Build crisp responsive HTML email wrapping the rendered plain-text template
-  const paragraphs = renderedText
-    .split(/\n{2,}/)
-    .map((block) => {
-      const escapedLines = block
-        .split("\n")
-        .map((line) => escapeHtml(line))
-        .join("<br />");
-      return `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:0 0 14px 0;">${escapedLines}</p>`;
-    })
-    .join("\n");
 
   const ticketBoxHtml =
     t.showTicketBox && variables.ticket_id
@@ -359,6 +423,47 @@ export function renderEmailTemplate(params: {
     </div>`
       : "";
 
+  if (bodyHtml && bodyHtml.trim()) {
+    const interpolatedCustom = sanitizeEmailHtml(
+      interpolateString(bodyHtml, variables, true),
+      baseAppUrl
+    );
+    if (/^\s*(<!doctype|<html)/i.test(interpolatedCustom)) {
+      return {
+        subject: renderedSubject,
+        text: renderedText,
+        html: interpolatedCustom,
+      };
+    }
+    const richBodyContainer = `<div style="font-size:14px;line-height:1.65;color:${bodyClr};">${interpolatedCustom}</div>`;
+    const htmlWrapped = wrapTransactionalEmailHtml({
+      title: renderedSubject,
+      heading: variables.event_name || "AWS Student Builder Group Event",
+      badgeText,
+      badgeStyle,
+      bodyHtml: `${richBodyContainer}\n${ticketBoxHtml}\n${ctaHtml}`,
+      theme: t,
+      baseAppUrl,
+    });
+    return {
+      subject: renderedSubject,
+      text: renderedText,
+      html: htmlWrapped,
+    };
+  }
+
+  // Build crisp responsive HTML email wrapping the rendered plain-text template
+  const paragraphs = renderedText
+    .split(/\n{2,}/)
+    .map((block) => {
+      const escapedLines = block
+        .split("\n")
+        .map((line) => escapeHtml(line))
+        .join("<br />");
+      return `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:0 0 14px 0;">${escapedLines}</p>`;
+    })
+    .join("\n");
+
   const html = wrapTransactionalEmailHtml({
     title: renderedSubject,
     heading: variables.event_name || "AWS Student Builder Group Event",
@@ -366,6 +471,7 @@ export function renderEmailTemplate(params: {
     badgeStyle,
     bodyHtml: `${paragraphs}\n${ticketBoxHtml}\n${ctaHtml}`,
     theme: t,
+    baseAppUrl,
   });
 
   return { subject: renderedSubject, text: renderedText, html };

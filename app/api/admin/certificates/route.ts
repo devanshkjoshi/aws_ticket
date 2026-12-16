@@ -4,6 +4,7 @@ import { requireAdminContext } from "@/lib/admin/session";
 import { getEmailProvider } from "@/lib/email";
 import { renderEmailTemplate } from "@/lib/email/template-engine";
 import { getActiveEmailTheme } from "@/lib/email/theme-server";
+import { resolveAppBaseUrl } from "@/lib/url";
 import { formatEventDate, getEventBySlugOrId } from "@/lib/event-config";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 import { recordAuditLog } from "@/lib/admin/audit";
@@ -218,6 +219,7 @@ export async function POST(request: Request) {
             badgeText: "✓ Certificate of Participation",
             badgeStyle: "success",
             theme: { ...activeTheme, showTicketBox: false, showCtaButton: false },
+            baseAppUrl: resolveAppBaseUrl(request),
           })
         ),
       ]);
@@ -334,6 +336,7 @@ export async function POST(request: Request) {
                 badgeText: "✓ Certificate of Participation",
                 badgeStyle: "success",
                 theme: { ...activeTheme, showTicketBox: false, showCtaButton: false },
+                baseAppUrl: resolveAppBaseUrl(request),
               });
               return await emailProvider.sendTemplatedEmail({
                 toEmail: item.toEmail,

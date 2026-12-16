@@ -278,6 +278,7 @@ export async function POST(request: NextRequest) {
                 certificate_url: cleanCert,
               },
               badgeText: onlyCheckedIn ? "✓ Attended · Thank You" : "AWS SBG · Post-Event Update",
+              baseAppUrl,
               badgeStyle: "info",
               ctaUrl: primaryActionUrl,
               ctaLabel: primaryActionLabel,

@@ -3,6 +3,9 @@ export type EmailThemePresetId = "aws-navy-gold" | "aws-light-minimal" | "aws-co
 export interface EmailThemeConfig {
   preset: EmailThemePresetId;
   headerStyle: "banner" | "clean-top-bar";
+  showHeaderLogo: boolean;
+  headerLogoUrl: string;
+  headerLogoHeight: number;
   outerBackgroundColor: string;
   cardBackgroundColor: string;
   cardBorderColor: string;
@@ -32,6 +35,9 @@ export interface EmailThemeConfig {
 export const DEFAULT_EMAIL_THEME: EmailThemeConfig = {
   preset: "aws-navy-gold",
   headerStyle: "banner",
+  showHeaderLogo: false,
+  headerLogoUrl: "/assets/ticket-aws-sbg-logo.png",
+  headerLogoHeight: 40,
   outerBackgroundColor: "#F1F5F9",
   cardBackgroundColor: "#FFFFFF",
   cardBorderColor: "#E2E8F0",

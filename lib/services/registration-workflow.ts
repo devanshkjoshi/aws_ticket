@@ -229,6 +229,7 @@ async function dispatchVerifiedTicketEmail(params: {
       badgeText: activeTheme.defaultBadgeText || "✓ PAYMENT VERIFIED · TICKET CONFIRMED",
       badgeStyle: "success",
       theme: activeTheme,
+      baseAppUrl,
     });
 
     const emailRes = await getEmailProvider().sendTemplatedEmail({
@@ -821,6 +822,7 @@ export async function rejectPayment(params: {
       badgeText: "Payment Verification Failed",
       badgeStyle: "danger",
       theme: activeTheme,
+      baseAppUrl,
     });
     const res = await getEmailProvider().sendTemplatedEmail({
       toEmail: booking.email,
@@ -920,6 +922,7 @@ export async function requestClarification(params: {
       badgeText: "Clarification Requested",
       badgeStyle: "warning",
       theme: activeTheme,
+      baseAppUrl,
     });
     const res = await getEmailProvider().sendTemplatedEmail({
       toEmail: booking.email,

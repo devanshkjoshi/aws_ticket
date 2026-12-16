@@ -263,6 +263,39 @@ describe("Email Template Engine & Exponential Backoff", () => {
     assert.ok(postEvent.html.includes("Access Participation Certificate"));
     assert.ok(postEvent.html.includes("https://example.com/cert?id=1"));
 
+    // Rich formatting (Bold/Italic/Underline) + inline photo + Header Logo + Ticket Box/CTA preservation
+    const richRendered = renderEmailTemplate({
+      subject: "Welcome {{attendee_name}}",
+      bodyText: "Hello Dev",
+      bodyHtml:
+        '<p><strong>Bold</strong> <em>Italic</em> <span style="text-decoration:underline;">Underlined</span></p>' +
+        '<img src="/assets/ticket-aws-sbg-logo.png" onerror="alert(1)" />' +
+        '<script>alert(2)</script><a href="javascript:alert(3)">Bad</a>',
+      variables: {
+        event_name: "CloudCraft",
+        attendee_name: "Devansh",
+        registration_id: "REG26-RICH01",
+        ticket_id: "AWS26-RICH01",
+        pass_url: "https://tempdemodevansh.vercel.app/pass/rich",
+      },
+      theme: {
+        showHeaderLogo: true,
+        headerLogoUrl: "/assets/aws-sbg-logo.png",
+        headerLogoHeight: 44,
+      },
+      baseAppUrl: "https://tempdemodevansh.vercel.app",
+    });
+    assert.ok(richRendered.html.includes("<strong>Bold</strong>"));
+    assert.ok(richRendered.html.includes("<em>Italic</em>"));
+    assert.ok(richRendered.html.includes("text-decoration:underline;"));
+    assert.ok(richRendered.html.includes("https://tempdemodevansh.vercel.app/assets/aws-sbg-logo.png"));
+    assert.ok(richRendered.html.includes("https://tempdemodevansh.vercel.app/assets/ticket-aws-sbg-logo.png"));
+    assert.ok(richRendered.html.includes("AWS26-RICH01"));
+    assert.ok(richRendered.html.includes("View Digital QR Ticket"));
+    assert.equal(richRendered.html.includes("<script>"), false);
+    assert.equal(richRendered.html.includes("onerror="), false);
+    assert.equal(richRendered.html.includes("javascript:"), false);
+
     // Anti-spam sender alignment & plain-text generation
     assert.equal(sanitizeDisplayName("AWS STUDENT BUILDER GROUP"), "AWS Student Builder Group - LJIET");
     assert.equal(sanitizeDisplayName("THE CELESTIA PARTY 2026"), "AWS Student Builder Group - LJIET");

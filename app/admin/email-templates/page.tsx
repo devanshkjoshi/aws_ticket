@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileCode2,
   Plus,
@@ -14,8 +14,10 @@ import {
   Monitor,
   Smartphone,
   RotateCcw,
+  UploadCloud,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
+import RichTextEmailEditor, { QUICK_SITE_LOGOS } from "@/components/admin/RichTextEmailEditor";
 import {
   DEFAULT_EMAIL_THEME,
   EMAIL_THEME_PRESETS,
@@ -49,10 +51,12 @@ export default function EmailTemplatesPage() {
   // Global Mail Theme state
   const [theme, setTheme] = useState<EmailThemeConfig>(DEFAULT_EMAIL_THEME);
   const [previewWidth, setPreviewWidth] = useState<"desktop" | "mobile">("desktop");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Main Template Editor state
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editorMode, setEditorMode] = useState<"text" | "html">("text");
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
   const [form, setForm] = useState(INITIAL_FORM);
 
   const [previewHtml, setPreviewHtml] = useState<string>("");
@@ -224,8 +228,40 @@ export default function EmailTemplatesPage() {
     if (editingId === id) {
       setEditingId(null);
       setForm(INITIAL_FORM);
+      setEditorSessionKey((k) => k + 1);
     }
     await loadAll();
+  };
+
+  const handleUploadHeaderLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingLogo(true);
+    setToast(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/admin/email-templates/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.url) {
+        throw new Error(json.error || "Failed to upload logo.");
+      }
+      setTheme((prev) => ({
+        ...prev,
+        preset: "custom",
+        showHeaderLogo: true,
+        headerLogoUrl: json.url,
+      }));
+      setToast({ type: "success", text: "Header logo uploaded! Click 'Save Default Mail Theme' to apply." });
+    } catch (err: any) {
+      setToast({ type: "error", text: err?.message || "Failed to upload logo." });
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   return (
@@ -412,6 +448,91 @@ export default function EmailTemplatesPage() {
                     className="w-8 h-8 rounded border border-border-default cursor-pointer"
                   />
                 </div>
+              </div>
+
+              {/* Header Logo / Photo Controls */}
+              <div className="pt-2 border-t border-border-subtle space-y-2.5">
+                <label className="flex items-center gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(theme.showHeaderLogo)}
+                    onChange={(e) => updateThemeField("showHeaderLogo", e.target.checked)}
+                  />
+                  <span>Show Brand Logo / Photo in Header</span>
+                </label>
+
+                {theme.showHeaderLogo && (
+                  <div className="space-y-2 pl-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        onChange={handleUploadHeaderLogo}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingLogo}
+                        onClick={() => logoInputRef.current?.click()}
+                        className="px-2.5 py-1.5 rounded-input bg-white border border-border-default hover:bg-slate-50 font-bold text-[11px] inline-flex items-center gap-1"
+                      >
+                        {uploadingLogo ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-3 h-3 text-accent-primary" />
+                        )}
+                        <span>{uploadingLogo ? "Uploading..." : "Upload Logo"}</span>
+                      </button>
+
+                      {QUICK_SITE_LOGOS.map((logo) => (
+                        <button
+                          key={logo.url}
+                          type="button"
+                          onClick={() => updateThemeField("headerLogoUrl", logo.url)}
+                          className={`px-2 py-1 rounded border text-[10px] font-semibold ${
+                            theme.headerLogoUrl === logo.url
+                              ? "border-accent-primary bg-amber-50 text-content-primary"
+                              : "border-border-subtle bg-white text-content-secondary hover:border-border-default"
+                          }`}
+                        >
+                          {logo.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2">
+                      <div className="col-span-8">
+                        <label className="block text-[10px] font-semibold text-content-secondary mb-0.5">
+                          Logo Image URL
+                        </label>
+                        <input
+                          type="text"
+                          value={theme.headerLogoUrl || ""}
+                          onChange={(e) => updateThemeField("headerLogoUrl", e.target.value)}
+                          placeholder="https://... or /assets/ticket-aws-sbg-logo.png"
+                          className="w-full px-2 py-1.5 rounded-input bg-white border border-border-default text-[11px]"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <label className="block text-[10px] font-semibold text-content-secondary mb-0.5">
+                          Height ({theme.headerLogoHeight || 40}px)
+                        </label>
+                        <select
+                          value={theme.headerLogoHeight || 40}
+                          onChange={(e) => updateThemeField("headerLogoHeight", Number(e.target.value))}
+                          className="w-full px-2 py-1.5 rounded-input bg-white border border-border-default text-[11px] font-semibold"
+                        >
+                          <option value={28}>28px (Compact)</option>
+                          <option value={36}>36px (Small)</option>
+                          <option value={40}>40px (Default)</option>
+                          <option value={52}>52px (Medium)</option>
+                          <option value={68}>68px (Banner)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -639,8 +760,8 @@ export default function EmailTemplatesPage() {
                 type="button"
                 onClick={() => {
                   setEditingId(null);
-                  setEditorMode("text");
                   setForm(INITIAL_FORM);
+                  setEditorSessionKey((k) => k + 1);
                 }}
                 className="px-2.5 py-1.5 rounded-input bg-accent-primary text-[#16191F] text-xs font-bold inline-flex items-center gap-1"
               >
@@ -661,7 +782,6 @@ export default function EmailTemplatesPage() {
                   onClick={() => {
                     const isBuiltIn = String(tpl.id).startsWith("builtin-");
                     setEditingId(tpl.id);
-                    setEditorMode(tpl.body_html ? "html" : "text");
                     setForm({
                       eventId: tpl.event_id || "GLOBAL",
                       templateKey: tpl.template_key || "TICKET_CONFIRMED",
@@ -671,6 +791,7 @@ export default function EmailTemplatesPage() {
                       bodyHtml: tpl.body_html || "",
                       isDefault: Boolean(tpl.is_default),
                     });
+                    setEditorSessionKey((k) => k + 1);
                   }}
                   className={`p-4 rounded-card border cursor-pointer transition-all bg-white ${
                     editingId === tpl.id
@@ -804,73 +925,20 @@ export default function EmailTemplatesPage() {
                 />
               </div>
 
-              {/* Mode Switcher: Plain Text vs Custom HTML Body */}
+              {/* Rich Text Formatting & Photo Editor */}
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1 bg-bg-secondary p-0.5 rounded-lg border border-border-subtle">
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode("text")}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold ${
-                        editorMode === "text" ? "bg-white text-content-primary shadow-xs" : "text-content-muted"
-                      }`}
-                    >
-                      Body Copy (Auto-Themed)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode("html")}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold ${
-                        editorMode === "html" ? "bg-white text-content-primary shadow-xs" : "text-content-muted"
-                      }`}
-                    >
-                      Custom HTML Override (Optional)
-                    </button>
-                  </div>
-                  <span className="text-[10px] text-content-muted">Click a variable below to insert</span>
-                </div>
-
-                {editorMode === "text" ? (
-                  <textarea
-                    rows={10}
-                    required
-                    value={form.bodyText}
-                    onChange={(e) => setForm((p) => ({ ...p, bodyText: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-input border border-border-default text-xs font-mono leading-relaxed"
-                  />
-                ) : (
-                  <div className="space-y-1.5">
-                    <textarea
-                      rows={10}
-                      value={form.bodyHtml}
-                      onChange={(e) => setForm((p) => ({ ...p, bodyHtml: e.target.value }))}
-                      placeholder="Optional custom HTML inner block (or full <!DOCTYPE html> document). Leave blank to automatically format Body Copy inside your Default Mail Theme."
-                      className="w-full px-3 py-2 rounded-input border border-border-default text-xs font-mono leading-relaxed bg-slate-950 text-slate-100"
-                    />
-                    <p className="text-[10px] text-content-muted">
-                      Plain-text Body Copy is still kept alongside HTML for anti-spam MIME multipart compatibility.
-                    </p>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {variables.map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() =>
-                        setForm((p) =>
-                          editorMode === "html"
-                            ? { ...p, bodyHtml: `${p.bodyHtml} ${v}` }
-                            : { ...p, bodyText: `${p.bodyText} ${v}` }
-                        )
-                      }
-                      className="px-2 py-0.5 rounded bg-bg-elevated border border-border-subtle text-[10px] font-mono text-accent-secondary hover:bg-sky-50"
-                    >
-                      {v}
-                    </button>
-                  ))}
-                </div>
+                <label className="block text-[11px] font-bold text-content-secondary mb-1.5">
+                  Email Body (Rich Formatting: Bold, Italic, Underline, Colors, Lists, Links &amp; Photos)
+                </label>
+                <RichTextEmailEditor
+                  editorKey={`${editingId || "new"}-${editorSessionKey}`}
+                  bodyHtml={form.bodyHtml}
+                  bodyText={form.bodyText}
+                  variables={variables}
+                  onChange={({ bodyHtml, bodyText }) =>
+                    setForm((p) => ({ ...p, bodyHtml, bodyText }))
+                  }
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">

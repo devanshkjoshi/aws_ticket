@@ -7,6 +7,7 @@ import {
   DEFAULT_CLARIFICATION_TEMPLATE,
   AVAILABLE_TEMPLATE_VARIABLES,
   renderEmailTemplate,
+  htmlToPlainText,
 } from "@/lib/email/template-engine";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
@@ -14,6 +15,7 @@ import { invalidateCachePrefix } from "@/lib/cache/ttl-cache";
 import { getEmailProvider } from "@/lib/email";
 import { EMAIL_THEME_PRESETS } from "@/lib/email/theme";
 import { getActiveEmailTheme, saveActiveEmailTheme } from "@/lib/email/theme-server";
+import { resolveAppBaseUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +129,8 @@ export async function POST(request: Request) {
             ? "Clarification Requested"
             : themeToUse.defaultBadgeText || "✓ PAYMENT VERIFIED · TICKET CONFIRMED";
 
+      const isTestSend = body.action === "send_test_preview";
+      const previewOrigin = isTestSend ? resolveAppBaseUrl(request) : undefined;
       const rendered = renderEmailTemplate({
         subject: body.subject || DEFAULT_TICKET_CONFIRMATION_TEMPLATE.subject,
         bodyText: body.bodyText || DEFAULT_TICKET_CONFIRMATION_TEMPLATE.body_text,
@@ -142,13 +146,14 @@ export async function POST(request: Request) {
           event_venue: "LJIET Innovation Lab 302, Ahmedabad",
           payment_amount: "INR 249.00",
           upi_transaction_id: "432198765432",
-          pass_url: "https://tempdemodevansh.vercel.app/pass/sample",
+          pass_url: `${resolveAppBaseUrl(request)}/pass/sample`,
           rejection_reason: "Transaction ID not matched in statement.",
           clarification_note: "Please upload clear UPI UTR screenshot.",
         },
         badgeText,
         badgeStyle,
         theme: themeToUse,
+        baseAppUrl: previewOrigin,
       });
 
       if (body.action === "send_test_preview") {
@@ -172,9 +177,11 @@ export async function POST(request: Request) {
     }
 
     const { eventId, templateKey, name, subject, bodyText, bodyHtml, isDefault } = body;
-    if (!name || !subject || !bodyText) {
+    const resolvedBodyText =
+      String(bodyText || "").trim() || (bodyHtml ? htmlToPlainText(String(bodyHtml)) : "");
+    if (!name || !subject || (!resolvedBodyText && !bodyHtml)) {
       return NextResponse.json(
-        { error: "Template name, subject, and body text are required." },
+        { error: "Template name, subject, and body content are required." },
         { status: 400 }
       );
     }
@@ -201,7 +208,7 @@ export async function POST(request: Request) {
         template_key: targetKey,
         name: String(name).trim(),
         subject: String(subject).trim(),
-        body_text: String(bodyText),
+        body_text: resolvedBodyText || " ",
         body_html: bodyHtml ? String(bodyHtml) : null,
         is_default: Boolean(isDefault),
         is_active: true,
