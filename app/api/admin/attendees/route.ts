@@ -229,11 +229,13 @@ export async function PATCH(request: Request) {
         if (passRec) {
           const pdfBuffer = await generatePassPdf({
             passCode: passRec.pass_code,
+            registrationCode: currentBooking.registration_code || currentBooking.enrollment_id,
             qrToken: passRec.qr_token,
             attendeeName: currentBooking.full_name,
             enrollmentId: currentBooking.enrollment_id,
             passTypeName: passTypeLabel,
             eventTitle: evInfo?.title || "AWS Student Builder Group",
+            eventSubtitle: evInfo?.subtitle || "",
             eventDate: eventDateStr,
             eventTime: evInfo?.event_time || "9:00 AM Onwards",
             venueName: evInfo?.venue_name || "LJIET Auditorium",
@@ -405,11 +407,13 @@ export async function PATCH(request: Request) {
 
       const pdfBuffer = await generatePassPdf({
         passCode: existingPass.pass_code,
+        registrationCode: currentBooking.registration_code || currentBooking.enrollment_id,
         qrToken: existingPass.qr_token,
         attendeeName: currentBooking.full_name,
         enrollmentId: currentBooking.enrollment_id,
         passTypeName: existingPass.pass_type_name || "Entry Pass",
         eventTitle: existingPass.event_title || evInfo?.title || "AWS Student Builder Group",
+        eventSubtitle: evInfo?.subtitle || "",
         eventCategory: evInfo?.category || "AWS Event",
         eventDate: eventDateStr,
         eventTime: evInfo?.event_time || "9:00 AM Onwards",
@@ -646,11 +650,13 @@ export async function PATCH(request: Request) {
 
           const pdfBuffer = await generatePassPdf({
             passCode: activePass.pass_code,
+            registrationCode: currentBooking.registration_code || targetEnrollment,
             qrToken: activePass.qr_token,
             attendeeName: targetFullName,
             enrollmentId: targetEnrollment,
             passTypeName: activePass.pass_type_name || resolvedPassTypeName,
             eventTitle: activePass.event_title || evInfo?.title || "AWS Student Builder Group",
+            eventSubtitle: evInfo?.subtitle || "",
             eventCategory: evInfo?.category || "AWS Event",
             eventDate: eventDateStr,
             eventTime: evInfo?.event_time || "9:00 AM Onwards",
@@ -984,11 +990,13 @@ export async function POST(request: Request) {
 
             const pdfBuffer = await generatePassPdf({
               passCode: activePass.pass_code,
+              registrationCode: newBooking?.registration_code || cleanEnrollment,
               qrToken: activePass.qr_token,
               attendeeName: cleanName,
               enrollmentId: cleanEnrollment,
               passTypeName: activePass.pass_type_name || "Builder Pass",
               eventTitle: evInfo?.title || "AWS Student Builder Group",
+              eventSubtitle: evInfo?.subtitle || "",
               eventCategory: evInfo?.category || "AWS Event",
               eventDate: eventDateStr,
               eventTime: evInfo?.event_time || "9:00 AM Onwards",

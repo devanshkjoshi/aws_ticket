@@ -2,7 +2,13 @@ import fs from "fs";
 import path from "path";
 import QRCode from "qrcode";
 import { buildOpaqueQrPayload } from "@/lib/qr/payload";
-import { fitTextFontSize, renderTextPath } from "./text-to-path";
+import {
+  fitTextFontSize,
+  measureTextWidthPx,
+  renderTextPath,
+  wrapTextByWidth,
+  type FontType,
+} from "./text-to-path";
 import { BOARDING_PASS_WAVES } from "./boarding-pass-waves";
 import type { TaxLineItem } from "@/lib/pricing";
 
@@ -59,6 +65,20 @@ function loadAssetDataUri(filename: string): string {
 
 const AWS_SBG_LOGO_DATA_URI = loadAssetDataUri("ticket-aws-sbg-logo.png");
 const LJIET_LOGO_DATA_URI = loadAssetDataUri("ticket-ljiet-logo.png");
+
+function formatAttendeeName(rawName?: string): string {
+  const clean = (rawName || "Attendee").trim().replace(/\s+/g, " ");
+  if (!clean) return "Attendee";
+  return clean
+    .split(" ")
+    .map((part) =>
+      part
+        .split("-")
+        .map((seg) => (seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : ""))
+        .join("-")
+    )
+    .join(" ");
+}
 
 function splitEventTitleAndSubtitle(
   title: string,
@@ -126,10 +146,43 @@ function formatBoardingPassTime(rawTime?: string): string {
   return `${raw} IST`;
 }
 
+/**
+ * Fits text into at most `maxLines` lines by choosing the largest fontSize in `sizes`
+ * where all lines fit inside `maxWidth`. Falls back to the smallest size if needed.
+ */
+function fitWrappedBlock(params: {
+  text: string;
+  maxWidth: number;
+  maxLines: number;
+  sizes: number[];
+  fontType: FontType;
+  letterSpacingRatio: number; // letterSpacing = fontSize * ratio
+}): { lines: string[]; fontSize: number; letterSpacing: number } {
+  const { text, maxWidth, maxLines, sizes, fontType, letterSpacingRatio } = params;
+  const clean = (text || "").trim();
+  if (!clean) {
+    const fs0 = sizes[0];
+    return { lines: [], fontSize: fs0, letterSpacing: Number((fs0 * letterSpacingRatio).toFixed(2)) };
+  }
+
+  for (const fs of sizes) {
+    const ls = Number((fs * letterSpacingRatio).toFixed(2));
+    const lines = wrapTextByWidth(clean, maxWidth, fs, fontType, ls);
+    if (lines.length <= maxLines) {
+      return { lines, fontSize: fs, letterSpacing: ls };
+    }
+  }
+
+  const smallest = sizes[sizes.length - 1];
+  const ls = Number((smallest * letterSpacingRatio).toFixed(2));
+  const lines = wrapTextByWidth(clean, maxWidth, smallest, fontType, ls);
+  return { lines, fontSize: smallest, letterSpacing: ls };
+}
+
 function buildQrSvgPath(qrPayload: string, boxX: number, boxY: number, boxSize: number): string {
   const qr = QRCode.create(qrPayload, { errorCorrectionLevel: "M" });
   const count = qr.modules.size;
-  const padding = 19; // Matches ~19.1px quiet zone in the PDF stub
+  const padding = 19;
   const innerSize = boxSize - padding * 2;
   const moduleSize = innerSize / count;
 
@@ -139,7 +192,7 @@ function buildQrSvgPath(qrPayload: string, boxX: number, boxY: number, boxSize: 
       if (qr.modules.get(r, c)) {
         const x = (boxX + padding + c * moduleSize).toFixed(3);
         const y = (boxY + padding + r * moduleSize).toFixed(3);
-        const s = (moduleSize + 0.04).toFixed(3); // tiny subpixel overlap eliminates hairlines
+        const s = (moduleSize + 0.04).toFixed(3);
         pathData += `M${x},${y}h${s}v${s}h-${s}z`;
       }
     }
@@ -149,8 +202,8 @@ function buildQrSvgPath(qrPayload: string, boxX: number, boxY: number, boxSize: 
 
 /**
  * Generates the horizontal AWS SBG LJIET Boarding Pass SVG matching
- * Cloud-Ignite-Boarding-Pass.pdf (exact colors, geometry, waves, logos & DM Sans/DM Mono/Space Grotesk fonts,
- * without the design-preview top banner).
+ * Cloud-Ignite-Boarding-Pass.pdf (exact colors, waves, logos & DM Sans/DM Mono/Space Grotesk fonts,
+ * without the design-preview top banner), with clean word-wrapping for long event names & full addresses.
  */
 export async function generateCodedPassSvg(data: CodedPassData): Promise<string> {
   const {
@@ -167,6 +220,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     eventTime = "9:00 AM Onwards",
     venueName = "LJIET Auditorium",
     venueLocation = "Ahmedabad",
+    eventCity,
     paidAmount,
     baseAmount,
     discountAmount = 0,
@@ -176,18 +230,21 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     ticketDesign,
   } = data;
 
+  const formattedAttendeeName = formatAttendeeName(attendeeName);
   const { mainTitle, subtitle } = splitEventTitleAndSubtitle(
     eventTitle,
     eventSubtitle,
     ticketDesign?.bannerSubtitle || eventCategory
   );
 
-  const cityHeader =
-    (venueLocation || "Ahmedabad").split(",")[0].trim().toUpperCase() || "AHMEDABAD";
+  // Header city is always AHMEDABAD unless explicitly overridden via eventCity
+  const cityHeader = (eventCity || "AHMEDABAD").trim().toUpperCase();
+
+  const cleanVenueLoc = (venueLocation || "Ahmedabad").trim();
   const venueSubline =
-    (venueLocation || "Ahmedabad").includes(",")
-      ? venueLocation.trim()
-      : `${(venueLocation || "Ahmedabad").trim()}, India`;
+    cleanVenueLoc.includes(",") || /india/i.test(cleanVenueLoc)
+      ? cleanVenueLoc
+      : `${cleanVenueLoc}, India`;
 
   const displayDate = formatBoardingPassDate(eventDate);
   const displayTime = formatBoardingPassTime(eventTime);
@@ -212,7 +269,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const qrPayload = buildOpaqueQrPayload(qrToken, passCode);
   const qrPathData = buildQrSvgPath(qrPayload, 639.5, 64.5, 177);
 
-  // Canvas & card geometry (exact 840x358 card with balanced 42x46 outer margin)
+  // Canvas & card geometry
   const canvasW = 924;
   const canvasH = 450;
   const cardX = 42;
@@ -220,25 +277,188 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const cardW = 840;
   const cardH = 358;
 
-  // Dynamic fit sizing so longer event titles / names / tiers never overflow
-  const titleFontSize = fitTextFontSize(mainTitle, 552, 70, "dm-sans-bold", -3.2, 34);
-  const titleLetterSpacing = Number((-3.6 * (titleFontSize / 70)).toFixed(2));
-  const subtitleFontSize = fitTextFontSize(subtitle, 545, 24, "dm-sans-bold", -0.8, 15);
-  const subtitleLetterSpacing = Number((-0.9 * (subtitleFontSize / 24)).toFixed(2));
+  // -------------------------------------------------------------------------
+  // 1. HEADER HERO ZONE (y = 63..200): Event Title + Subtitle with word wrap
+  // -------------------------------------------------------------------------
+  const titleMaxW = 554;
+  const singleLineTitle70Width = measureTextWidthPx(mainTitle, 70, "dm-sans-bold", -3.6);
+  const singleLineSubtitle24Width = measureTextWidthPx(subtitle, 24, "dm-sans-bold", -0.9);
+  const isCanonicalShortHero =
+    singleLineTitle70Width <= titleMaxW && singleLineSubtitle24Width <= 548;
 
-  const dateFontSize = fitTextFontSize(displayDate, 260, 22, "dm-sans-bold", -0.6, 15);
-  const timeFontSize = fitTextFontSize(displayTime, 260, 17.2, "dm-sans-regular", -0.18, 12.5);
-  const venueFontSize = fitTextFontSize(venueName, 272, 22, "dm-sans-bold", -0.6, 15);
-  const venueSubFontSize = fitTextFontSize(venueSubline, 272, 17.2, "dm-sans-regular", -0.18, 12.5);
+  let titleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
+  let subtitleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
+  let titleStartY: number;
+  let titleLineGap: number;
+  let subtitleStartY: number;
+  let subtitleLineGap: number;
+  let rule1Y = 200;
 
-  const attendeeFontSize = fitTextFontSize(attendeeName, 258, 20, "dm-sans-bold", -0.5, 13.5);
+  if (isCanonicalShortHero) {
+    // Exact coordinates of Cloud-Ignite-Boarding-Pass.pdf
+    titleBlock = { lines: [mainTitle], fontSize: 70, letterSpacing: -3.6 };
+    subtitleBlock = { lines: subtitle ? [subtitle] : [], fontSize: 24, letterSpacing: -0.9 };
+    titleStartY = 137;
+    titleLineGap = 0;
+    subtitleStartY = 177;
+    subtitleLineGap = 0;
+  } else {
+    // Check if title looks clean on 1 line at >= 46px; otherwise cleanly wrap onto 2 lines
+    const fits1LineLarge = measureTextWidthPx(mainTitle, 46, "dm-sans-bold", -1.9) <= titleMaxW;
+    if (fits1LineLarge) {
+      const oneLineFs = fitTextFontSize(mainTitle, titleMaxW, 64, "dm-sans-bold", -2.6, 46);
+      titleBlock = {
+        lines: [mainTitle],
+        fontSize: oneLineFs,
+        letterSpacing: Number((-2.6 * (oneLineFs / 64)).toFixed(2)),
+      };
+    } else {
+      titleBlock = fitWrappedBlock({
+        text: mainTitle,
+        maxWidth: titleMaxW,
+        maxLines: 2,
+        sizes: [42, 38, 34, 30, 26],
+        fontType: "dm-sans-bold",
+        letterSpacingRatio: -0.04,
+      });
+    }
+
+    const titleIsMultiLine = titleBlock.lines.length > 1;
+    subtitleBlock = fitWrappedBlock({
+      text: subtitle,
+      maxWidth: 550,
+      maxLines: titleIsMultiLine ? 2 : 2,
+      sizes: titleIsMultiLine ? [16.5, 15, 13.5, 12] : [22, 19, 16.5, 14.5, 12.5],
+      fontType: "dm-sans-bold",
+      letterSpacingRatio: -0.025,
+    });
+
+    if (titleBlock.lines.length === 1 && subtitleBlock.lines.length <= 1) {
+      titleStartY = 132;
+      titleLineGap = 0;
+      subtitleStartY = 174;
+      subtitleLineGap = 0;
+      rule1Y = 200;
+    } else if (titleBlock.lines.length === 1 && subtitleBlock.lines.length >= 2) {
+      titleStartY = 120;
+      titleLineGap = 0;
+      subtitleStartY = 158;
+      subtitleLineGap = subtitleBlock.fontSize + 5;
+      rule1Y = Math.max(200, subtitleStartY + (subtitleBlock.lines.length - 1) * subtitleLineGap + 16);
+    } else if (titleBlock.lines.length >= 2 && subtitleBlock.lines.length <= 1) {
+      titleStartY = 108;
+      titleLineGap = titleBlock.fontSize + 6;
+      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + 30;
+      subtitleLineGap = 0;
+      rule1Y = Math.max(200, subtitleStartY + 18);
+    } else {
+      // Both title and subtitle need 2 lines
+      titleBlock = fitWrappedBlock({
+        text: mainTitle,
+        maxWidth: titleMaxW,
+        maxLines: 2,
+        sizes: [36, 33, 30, 27],
+        fontType: "dm-sans-bold",
+        letterSpacingRatio: -0.038,
+      });
+      titleStartY = 100;
+      titleLineGap = titleBlock.fontSize + 4;
+      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + 24;
+      subtitleLineGap = subtitleBlock.fontSize + 4;
+      rule1Y = Math.max(202, subtitleStartY + (subtitleBlock.lines.length - 1) * subtitleLineGap + 14);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. LOGISTICS ZONE (rule1Y .. rule2Y): DATE & TIME + VENUE with word wrap
+  // -------------------------------------------------------------------------
+  const venueMaxW = 275; // x = 309 .. 584
+  const dateMaxW = 260;  // x = 33 .. 293
+
+  const venueNameBlock = fitWrappedBlock({
+    text: venueName,
+    maxWidth: venueMaxW,
+    maxLines: 2,
+    sizes: [22, 19, 17, 15.5, 14.5],
+    fontType: "dm-sans-bold",
+    letterSpacingRatio: -0.028,
+  });
+
+  const venueNameSingle = venueNameBlock.lines.length <= 1;
+  const addressBlock = fitWrappedBlock({
+    text: venueSubline,
+    maxWidth: venueMaxW,
+    maxLines: venueNameSingle ? 3 : 2,
+    sizes: venueNameSingle ? [17.2, 14.5, 13, 12] : [13.2, 12.2, 11.2],
+    fontType: "dm-sans-regular",
+    letterSpacingRatio: -0.01,
+  });
+
+  const dateBlock = fitWrappedBlock({
+    text: displayDate,
+    maxWidth: dateMaxW,
+    maxLines: 1,
+    sizes: [22, 19, 17, 15],
+    fontType: "dm-sans-bold",
+    letterSpacingRatio: -0.028,
+  });
+
+  const timeBlock = fitWrappedBlock({
+    text: displayTime,
+    maxWidth: dateMaxW,
+    maxLines: 2,
+    sizes: [17.2, 15.5, 14, 12.5],
+    fontType: "dm-sans-regular",
+    letterSpacingRatio: -0.01,
+  });
+
+  const isCanonicalShortLogistics =
+    venueNameBlock.lines.length === 1 &&
+    addressBlock.lines.length === 1 &&
+    timeBlock.lines.length === 1 &&
+    rule1Y === 200;
+
+  const isDenseLogistics = !venueNameSingle && addressBlock.lines.length >= 2;
+  const metaLabelY = rule1Y + (isDenseLogistics ? 18 : 23);
+  const valueStartY = metaLabelY + (isDenseLogistics ? 21 : 25);
+  const venueNameLineGap = venueNameBlock.fontSize + (isDenseLogistics ? 2 : 3);
+  const lastVenueNameY = valueStartY + (Math.max(1, venueNameBlock.lines.length) - 1) * venueNameLineGap;
+  const addressStartY = lastVenueNameY + (isDenseLogistics ? 17 : 22);
+  const addressLineGap = addressBlock.fontSize + (isDenseLogistics ? 2.5 : 4);
+  const lastAddressY =
+    addressStartY + Math.max(0, addressBlock.lines.length - 1) * addressLineGap;
+
+  const timeStartY = valueStartY + (isDenseLogistics ? 22 : 24);
+  const timeLineGap = timeBlock.fontSize + 4;
+  const lastTimeY = timeStartY + Math.max(0, timeBlock.lines.length - 1) * timeLineGap;
+
+  const rule2Y = isCanonicalShortLogistics
+    ? 295
+    : Math.min(308, Math.max(295, Math.max(lastAddressY, lastTimeY) + 12));
+
+  const attendeeBaselineY = isCanonicalShortLogistics ? 330 : Math.min(335, rule2Y + 29);
+  const attendeeNameBaselineY = isCanonicalShortLogistics ? 332 : attendeeBaselineY + 1;
+  const badgeCircleCy = isCanonicalShortLogistics ? 325 : attendeeBaselineY - 5;
+  const badgeTextBaselineY = isCanonicalShortLogistics ? 331 : attendeeBaselineY + 1;
+
+  // -------------------------------------------------------------------------
+  // 3. ATTENDEE + RIGHT STUB SIZES
+  // -------------------------------------------------------------------------
+  const attendeeFontSize = fitTextFontSize(
+    formattedAttendeeName,
+    258,
+    20,
+    "dm-sans-bold",
+    -0.5,
+    13.5
+  );
   const tierFontSize = fitTextFontSize(stubTierLabel, 196, 21, "space-grotesk-bold", 0.65, 13);
   const ticketIdFontSize = fitTextFontSize(displayTicketId, 196, 18.7, "dm-mono", 0.3, 12.5);
   const regIdFontSize = displayRegId
     ? fitTextFontSize(displayRegId, 196, 13.6, "dm-mono", 1.0, 10)
     : 13.6;
 
-  // Multi-ring soft navy shadow matching the 16-ring shadow in Cloud-Ignite-Boarding-Pass.pdf
+  // Soft drop shadow
   const shadowLayers = Array.from({ length: 14 }, (_, idx) => {
     const t = idx / 13;
     const expandX = 10 * (1 - t);
@@ -255,6 +475,36 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const wavesMarkup = BOARDING_PASS_WAVES.map(
     (w) => `<path d="${w.d}" fill="none" stroke="${w.c}" stroke-width="0.89" />`
   ).join("");
+
+  const renderLines = (
+    lines: string[],
+    opts: {
+      x: number;
+      startY: number;
+      lineGap: number;
+      fontSize: number;
+      fontType: FontType;
+      letterSpacing: number;
+      fill: string;
+    }
+  ) =>
+    lines
+      .map((line, i) =>
+        renderTextPath({
+          text: line,
+          x: opts.x,
+          y: opts.startY + i * opts.lineGap,
+          fontSize: opts.fontSize,
+          fontType: opts.fontType,
+          align: "left",
+          letterSpacing: opts.letterSpacing,
+          fill: opts.fill,
+        })
+      )
+      .join("");
+
+  const checkOffset = badgeCircleCy - 325;
+  const checkPath = `M407.09,${(325 + checkOffset).toFixed(2)} L409.98,${(327.72 + checkOffset).toFixed(2)} L414.995,${(322.28 + checkOffset).toFixed(2)}`;
 
   return `
   <svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}" viewBox="0 0 ${canvasW} ${canvasH}">
@@ -298,7 +548,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
             : ""
         }
 
-        <!-- Header Right City -->
+        <!-- Header Right City (AHMEDABAD) -->
         ${renderTextPath({
           text: cityHeader,
           x: 586,
@@ -315,103 +565,97 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
           ${wavesMarkup}
         </g>
 
-        <!-- Event Title & Subtitle -->
-        ${renderTextPath({
-          text: mainTitle,
+        <!-- Event Title & Subtitle (word-wrapped cleanly for long names) -->
+        ${renderLines(titleBlock.lines, {
           x: 29,
-          y: 137,
-          fontSize: titleFontSize,
+          startY: titleStartY,
+          lineGap: titleLineGap,
+          fontSize: titleBlock.fontSize,
           fontType: "dm-sans-bold",
-          align: "left",
-          letterSpacing: titleLetterSpacing,
+          letterSpacing: titleBlock.letterSpacing,
           fill: "#0E2037",
         })}
-        ${renderTextPath({
-          text: subtitle,
+        ${renderLines(subtitleBlock.lines, {
           x: 33,
-          y: 177,
-          fontSize: subtitleFontSize,
+          startY: subtitleStartY,
+          lineGap: subtitleLineGap,
+          fontSize: subtitleBlock.fontSize,
           fontType: "dm-sans-bold",
-          align: "left",
-          letterSpacing: subtitleLetterSpacing,
+          letterSpacing: subtitleBlock.letterSpacing,
           fill: "#0E2037",
         })}
 
         <!-- Horizontal Rule 1 -->
-        <line x1="32" y1="200" x2="584" y2="200" stroke="#CBD5E1" stroke-width="1" />
+        <line x1="32" y1="${rule1Y}" x2="584" y2="${rule1Y}" stroke="#CBD5E1" stroke-width="1" />
 
         <!-- Column 1: DATE & TIME -->
         ${renderTextPath({
           text: "DATE & TIME",
           x: 33,
-          y: 226,
+          y: metaLabelY,
           fontSize: 12.3,
           fontType: "dm-mono",
           align: "left",
           letterSpacing: 1.45,
           fill: "#465771",
         })}
-        ${renderTextPath({
-          text: displayDate,
+        ${renderLines(dateBlock.lines, {
           x: 33,
-          y: 253,
-          fontSize: dateFontSize,
+          startY: valueStartY,
+          lineGap: 24,
+          fontSize: dateBlock.fontSize,
           fontType: "dm-sans-bold",
-          align: "left",
-          letterSpacing: -0.65,
+          letterSpacing: dateBlock.letterSpacing,
           fill: "#0E2037",
         })}
-        ${renderTextPath({
-          text: displayTime,
+        ${renderLines(timeBlock.lines, {
           x: 33,
-          y: 277,
-          fontSize: timeFontSize,
+          startY: timeStartY,
+          lineGap: timeLineGap,
+          fontSize: timeBlock.fontSize,
           fontType: "dm-sans-regular",
-          align: "left",
-          letterSpacing: -0.18,
+          letterSpacing: timeBlock.letterSpacing,
           fill: "#465771",
         })}
 
-        <!-- Column 2: VENUE -->
+        <!-- Column 2: VENUE (word-wrapped cleanly for full venue + full address) -->
         ${renderTextPath({
           text: "VENUE",
           x: 309,
-          y: 226,
+          y: metaLabelY,
           fontSize: 12.3,
           fontType: "dm-mono",
           align: "left",
           letterSpacing: 1.45,
           fill: "#465771",
         })}
-        ${renderTextPath({
-          text: venueName,
+        ${renderLines(venueNameBlock.lines, {
           x: 309,
-          y: 253,
-          fontSize: venueFontSize,
+          startY: valueStartY,
+          lineGap: venueNameLineGap,
+          fontSize: venueNameBlock.fontSize,
           fontType: "dm-sans-bold",
-          align: "left",
-          letterSpacing: -0.65,
+          letterSpacing: venueNameBlock.letterSpacing,
           fill: "#0E2037",
         })}
-        ${renderTextPath({
-          text: venueSubline,
+        ${renderLines(addressBlock.lines, {
           x: 309,
-          y: 277,
-          fontSize: venueSubFontSize,
+          startY: addressStartY,
+          lineGap: addressLineGap,
+          fontSize: addressBlock.fontSize,
           fontType: "dm-sans-regular",
-          align: "left",
-          letterSpacing: -0.18,
+          letterSpacing: addressBlock.letterSpacing,
           fill: "#465771",
         })}
 
         <!-- Horizontal Rule 2 -->
-        <line x1="32" y1="295" x2="584" y2="295" stroke="#CBD5E1" stroke-width="1" />
+        <line x1="32" y1="${rule2Y}" x2="584" y2="${rule2Y}" stroke="#CBD5E1" stroke-width="1" />
 
-        <!-- Attendee & Verified Status -->
+        <!-- Attendee (Title Case) & Verified Status -->
         ${renderTextPath({
           text: "ATTENDEE",
           x: 33,
-          y: 330,
+          y: attendeeBaselineY,
           fontSize: 12.5,
           fontType: "dm-mono",
           align: "left",
@@ -419,9 +663,9 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
           fill: "#465771",
         })}
         ${renderTextPath({
-          text: attendeeName,
+          text: formattedAttendeeName,
           x: 128,
-          y: 332,
+          y: attendeeNameBaselineY,
           fontSize: attendeeFontSize,
           fontType: "dm-sans-bold",
           align: "left",
@@ -430,12 +674,12 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
         })}
 
         <!-- Verified Check Icon & Label -->
-        <circle cx="411" cy="325" r="8.5" fill="#00705B" />
-        <path d="M407.09,325 L409.98,327.72 L414.995,322.28" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="411" cy="${badgeCircleCy}" r="8.5" fill="#00705B" />
+        <path d="${checkPath}" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
         ${renderTextPath({
           text: badgeLabel,
           x: 428,
-          y: 331,
+          y: badgeTextBaselineY,
           fontSize: 16.7,
           fontType: "dm-sans-bold",
           align: "left",

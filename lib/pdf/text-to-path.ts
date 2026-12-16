@@ -31,10 +31,10 @@ function loadFont(type: FontType): any {
     black: "Arial-Black.ttf",
     italic: "Georgia-Italic.ttf",
     "serif-bold": "Georgia-Bold.ttf",
-    "dm-sans-regular": "DMSans-Regular.woff",
-    "dm-sans-bold": "DMSans-Bold.woff",
-    "dm-mono": "DMMono-Regular.woff",
-    "space-grotesk-bold": "SpaceGrotesk-Bold.woff",
+    "dm-sans-regular": "DMSans-Regular.ttf",
+    "dm-sans-bold": "DMSans-Bold.ttf",
+    "dm-mono": "DMMono-Regular.ttf",
+    "space-grotesk-bold": "SpaceGrotesk-Bold.ttf",
   };
 
   const filePath = path.join(process.cwd(), "fonts", fileMap[type]);
@@ -91,6 +91,64 @@ export function fitTextFontSize(
   return Math.max(minFontSize, Number((initialFontSize * ratio).toFixed(2)));
 }
 
+/**
+ * Word-wraps text cleanly against actual glyph widths so lines never exceed maxWidth.
+ */
+export function wrapTextByWidth(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  type: FontType = "bold",
+  letterSpacing = 0
+): string[] {
+  const clean = (text || "").trim().replace(/\s+/g, " ");
+  if (!clean) return [];
+
+  const words = clean.split(" ");
+  const lines: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (measureTextWidthPx(candidate, fontSize, type, letterSpacing) <= maxWidth) {
+      current = candidate;
+    } else if (current) {
+      lines.push(current);
+      if (measureTextWidthPx(word, fontSize, type, letterSpacing) <= maxWidth) {
+        current = word;
+      } else {
+        // Long unspaced token fallback
+        let chunk = "";
+        for (const ch of word) {
+          const next = chunk + ch;
+          if (measureTextWidthPx(next, fontSize, type, letterSpacing) <= maxWidth) {
+            chunk = next;
+          } else {
+            if (chunk) lines.push(chunk);
+            chunk = ch;
+          }
+        }
+        current = chunk;
+      }
+    } else {
+      let chunk = "";
+      for (const ch of word) {
+        const next = chunk + ch;
+        if (measureTextWidthPx(next, fontSize, type, letterSpacing) <= maxWidth) {
+          chunk = next;
+        } else {
+          if (chunk) lines.push(chunk);
+          chunk = ch;
+        }
+      }
+      current = chunk;
+    }
+  }
+
+  if (current) lines.push(current);
+  return lines;
+}
+
 export interface RenderTextPathOptions {
   text: string;
   x: number;
@@ -111,6 +169,25 @@ export interface RenderTextPathOptions {
  */
 const textPathCache = new Map<string, string>();
 const MAX_TEXT_PATH_CACHE = 800;
+
+function commandsToPathData(commands: any[]): string {
+  let d = "";
+  for (let i = 0; i < commands.length; i++) {
+    const cmd = commands[i];
+    if (cmd.type === "M") {
+      d += `M${Number(cmd.x).toFixed(2)} ${Number(cmd.y).toFixed(2)}`;
+    } else if (cmd.type === "L") {
+      d += `L${Number(cmd.x).toFixed(2)} ${Number(cmd.y).toFixed(2)}`;
+    } else if (cmd.type === "Q") {
+      d += `Q${Number(cmd.x1).toFixed(2)} ${Number(cmd.y1).toFixed(2)} ${Number(cmd.x).toFixed(2)} ${Number(cmd.y).toFixed(2)}`;
+    } else if (cmd.type === "C") {
+      d += `C${Number(cmd.x1).toFixed(2)} ${Number(cmd.y1).toFixed(2)} ${Number(cmd.x2).toFixed(2)} ${Number(cmd.y2).toFixed(2)} ${Number(cmd.x).toFixed(2)} ${Number(cmd.y).toFixed(2)}`;
+    } else if (cmd.type === "Z") {
+      d += "Z";
+    }
+  }
+  return d;
+}
 
 export function renderTextPath(options: RenderTextPathOptions): string {
   const {
@@ -135,7 +212,7 @@ export function renderTextPath(options: RenderTextPathOptions): string {
   const font = loadFont(fontType);
   const advanceScale = fontSize / Number(font.unitsPerEm || 1000);
 
-  // Measure widths using charToGlyph directly (avoids GSUB format 6/2 errors in some WOFF fonts)
+  // Measure widths using charToGlyph directly (avoids GSUB format 6/2 errors in some WOFF/TTF fonts)
   let totalWidth = 0;
   const advances: number[] = [];
   const glyphs: any[] = [];
@@ -158,7 +235,7 @@ export function renderTextPath(options: RenderTextPathOptions): string {
 
   for (let i = 0; i < text.length; i++) {
     const p = glyphs[i].getPath(currX, y, fontSize);
-    const d = p.toPathData(2);
+    const d = commandsToPathData(p.commands || []);
     if (d) {
       combinedPathData += " " + d;
     }

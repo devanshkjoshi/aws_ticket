@@ -236,11 +236,13 @@ export async function POST(request: Request) {
 
         const pdfBuffer = await generatePassPdf({
           passCode: targetPass.pass_code,
+          registrationCode: booking.registration_code || targetPass.enrollment_id,
           qrToken: targetPass.qr_token,
           attendeeName: targetPass.attendee_name,
           enrollmentId: targetPass.enrollment_id,
           passTypeName: targetPass.pass_type_name,
           eventTitle: targetEvent?.title || eventInfo?.event_name || "AWS Student Builder Group",
+          eventSubtitle: targetEvent?.subtitle || "",
           eventCategory: targetEvent?.category || "AWS Event",
           eventDate: eventDateStr,
           eventTime: eventInfo?.event_time || "9:00 AM Onwards",
