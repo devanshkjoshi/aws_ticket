@@ -64,6 +64,7 @@ export async function generatePassPdfForRecord(params: {
     enrollmentId: pass.enrollment_id || booking?.enrollment_id || registrationCode,
     passTypeName: pass.pass_type_name || booking?.pass_category || "Builder Pass",
     eventTitle: pass.event_title || event?.title || "AWS Student Builder Group",
+    eventSubtitle: event?.subtitle || "",
     eventCategory: event?.category || "AWS Event",
     eventDate: eventDateStr,
     eventTime: event?.event_time || "9:00 AM Onwards",

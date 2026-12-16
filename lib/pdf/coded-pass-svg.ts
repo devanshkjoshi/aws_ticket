@@ -2,8 +2,9 @@ import fs from "fs";
 import path from "path";
 import QRCode from "qrcode";
 import { buildOpaqueQrPayload } from "@/lib/qr/payload";
-import { renderTextPath } from "./text-to-path";
-import { formatInr, type TaxLineItem } from "@/lib/pricing";
+import { fitTextFontSize, renderTextPath } from "./text-to-path";
+import { BOARDING_PASS_WAVES } from "./boarding-pass-waves";
+import type { TaxLineItem } from "@/lib/pricing";
 
 export interface CodedPassData {
   passCode: string;
@@ -14,6 +15,7 @@ export interface CodedPassData {
   enrollmentId: string;
   passTypeName?: string;
   eventTitle?: string;
+  eventSubtitle?: string;
   eventCategory?: string;
   department?: string;
   mobileNumber?: string;
@@ -45,523 +47,463 @@ export interface CodedPassData {
   } | null;
 }
 
-function wrapText(text: string, maxChars: number): string[] {
-  const words = (text || "").trim().split(/\s+/);
-  const lines: string[] = [];
-  let curr = "";
-  for (const w of words) {
-    if ((curr + " " + w).trim().length <= maxChars) {
-      curr = (curr + " " + w).trim();
-    } else {
-      if (curr) lines.push(curr);
-      curr = w;
-    }
-  }
-  if (curr) lines.push(curr);
-  return lines;
-}
-
-const EMBLEM_DATA_URI: string = (() => {
+function loadAssetDataUri(filename: string): string {
   try {
-    const emblemPath = path.join(process.cwd(), "public", "assets", "aws-sbg-logo-circle.png");
-    if (fs.existsSync(emblemPath)) {
-      return `data:image/png;base64,${fs.readFileSync(emblemPath).toString("base64")}`;
+    const filePath = path.join(process.cwd(), "public", "assets", filename);
+    if (fs.existsSync(filePath)) {
+      return `data:image/png;base64,${fs.readFileSync(filePath).toString("base64")}`;
     }
   } catch {}
   return "";
-})();
+}
 
+const AWS_SBG_LOGO_DATA_URI = loadAssetDataUri("ticket-aws-sbg-logo.png");
+const LJIET_LOGO_DATA_URI = loadAssetDataUri("ticket-ljiet-logo.png");
+
+function splitEventTitleAndSubtitle(
+  title: string,
+  explicitSubtitle?: string,
+  fallbackSubtitle?: string
+): { mainTitle: string; subtitle: string } {
+  const cleanTitle = (title || "Cloud Ignite").trim();
+  const cleanExplicit = (explicitSubtitle || "").trim();
+  if (cleanExplicit && cleanExplicit.toLowerCase() !== cleanTitle.toLowerCase()) {
+    return { mainTitle: cleanTitle, subtitle: cleanExplicit };
+  }
+
+  const separators = [" — ", " – ", " | ", ": "];
+  for (const sep of separators) {
+    const idx = cleanTitle.indexOf(sep);
+    if (idx > 0 && idx < cleanTitle.length - sep.length) {
+      return {
+        mainTitle: cleanTitle.slice(0, idx).trim(),
+        subtitle: cleanTitle.slice(idx + sep.length).trim(),
+      };
+    }
+  }
+
+  return {
+    mainTitle: cleanTitle,
+    subtitle: (fallbackSubtitle || "AWS Student Builder Group · LJIET").trim(),
+  };
+}
+
+function formatBoardingPassDate(rawDate?: string): string {
+  const raw = (rawDate || "").trim();
+  if (!raw) return "Sun, 20 Dec 2026";
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun),/i.test(raw)) return raw;
+
+  let parsed: Date | null = null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    parsed = new Date(`${raw.slice(0, 10)}T00:00:00+05:30`);
+  } else {
+    const attempt = new Date(raw);
+    if (!Number.isNaN(attempt.getTime())) {
+      parsed = attempt;
+    }
+  }
+
+  if (parsed && !Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    });
+  }
+
+  return raw;
+}
+
+function formatBoardingPassTime(rawTime?: string): string {
+  const raw = (rawTime || "9:00 AM Onwards").trim();
+  if (!raw) return "9:00 AM IST onwards";
+  if (/\bIST\b/i.test(raw)) return raw;
+  if (/onwards/i.test(raw)) {
+    return raw.replace(/\s*onwards/i, " IST onwards");
+  }
+  return `${raw} IST`;
+}
+
+function buildQrSvgPath(qrPayload: string, boxX: number, boxY: number, boxSize: number): string {
+  const qr = QRCode.create(qrPayload, { errorCorrectionLevel: "M" });
+  const count = qr.modules.size;
+  const padding = 19; // Matches ~19.1px quiet zone in the PDF stub
+  const innerSize = boxSize - padding * 2;
+  const moduleSize = innerSize / count;
+
+  let pathData = "";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.modules.get(r, c)) {
+        const x = (boxX + padding + c * moduleSize).toFixed(3);
+        const y = (boxY + padding + r * moduleSize).toFixed(3);
+        const s = (moduleSize + 0.04).toFixed(3); // tiny subpixel overlap eliminates hairlines
+        pathData += `M${x},${y}h${s}v${s}h-${s}z`;
+      }
+    }
+  }
+  return pathData;
+}
+
+/**
+ * Generates the horizontal AWS SBG LJIET Boarding Pass SVG matching
+ * Cloud-Ignite-Boarding-Pass.pdf (exact colors, geometry, waves, logos & DM Sans/DM Mono/Space Grotesk fonts,
+ * without the design-preview top banner).
+ */
 export async function generateCodedPassSvg(data: CodedPassData): Promise<string> {
   const {
     passCode = "AWS26-PASS01",
     registrationCode,
     qrToken,
     attendeeName = "Attendee",
-    enrollmentId = "AWS-2026-01",
+    enrollmentId = "",
     passTypeName = "Builder Pass",
-    eventTitle = "AWS Student Builder Group — Cloud Ignite 2026",
-    eventCategory = "AWS COMMUNITY EVENT",
-    department = "Cloud & DevOps",
-    foodOption,
-    selectedTrack,
-    eventDate = "20 Dec 2026",
+    eventTitle = "Cloud Ignite — AWS Architecture Summit",
+    eventSubtitle,
+    eventCategory = "AWS Student Builder Group",
+    eventDate = "2026-12-20",
     eventTime = "9:00 AM Onwards",
     venueName = "LJIET Auditorium",
     venueLocation = "Ahmedabad",
-    baseAmount = 0,
+    paidAmount,
+    baseAmount,
     discountAmount = 0,
-    couponCode,
     convenienceFee = 0,
     taxAmount = 0,
-    taxBreakdown = [],
-    paidAmount,
-    paymentStatus = "Completed",
-    paymentDate,
-    txnId,
+    paymentStatus = "Verified",
     ticketDesign,
   } = data;
 
-  const accentColor = ticketDesign?.accentColor || "#FF9900";
-  const secondaryColor = ticketDesign?.secondaryColor || "#0972D3";
-  const organizerBranding = ticketDesign?.organizerBranding || "AWS SBG LJIET";
-  const bannerSubtitle = ticketDesign?.bannerSubtitle || "Build on AWS · Talks, Labs & Community Networking";
+  const { mainTitle, subtitle } = splitEventTitleAndSubtitle(
+    eventTitle,
+    eventSubtitle,
+    ticketDesign?.bannerSubtitle || eventCategory
+  );
+
+  const cityHeader =
+    (venueLocation || "Ahmedabad").split(",")[0].trim().toUpperCase() || "AHMEDABAD";
+  const venueSubline =
+    (venueLocation || "Ahmedabad").includes(",")
+      ? venueLocation.trim()
+      : `${(venueLocation || "Ahmedabad").trim()}, India`;
+
+  const displayDate = formatBoardingPassDate(eventDate);
+  const displayTime = formatBoardingPassTime(eventTime);
 
   const resolvedPaid =
     paidAmount !== undefined
       ? Number(paidAmount)
-      : Math.max(0, Number(baseAmount) - Number(discountAmount) + Number(convenienceFee) + Number(taxAmount));
+      : baseAmount !== undefined
+        ? Math.max(0, Number(baseAmount) - Number(discountAmount) + Number(convenienceFee) + Number(taxAmount))
+        : undefined;
 
-  // Encode ONLY the opaque, non-guessable validation token (never a URL/link)
-  // so passes can only be verified inside our authenticated Gate Scanner.
+  const badgeLabel =
+    resolvedPaid === 0 && !/verified/i.test(paymentStatus || "")
+      ? "Registration confirmed"
+      : "Payment verified";
+
+  const stubTierLabel = (passTypeName || "Builder Pass").toUpperCase();
+  const displayTicketId = passCode;
+  const displayRegId = (registrationCode || enrollmentId || "").trim();
+
+  // Encode ONLY the opaque validation token (never a URL/link) for in-system gate scanner
   const qrPayload = buildOpaqueQrPayload(qrToken, passCode);
+  const qrPathData = buildQrSvgPath(qrPayload, 639.5, 64.5, 177);
 
-  const qrDataUrl = await QRCode.toDataURL(qrPayload, {
-    errorCorrectionLevel: "M",
-    margin: 3,
-    width: 560,
-    color: {
-      dark: "#000000",
-      light: "#FFFFFF",
-    },
-  });
+  // Canvas & card geometry (exact 840x358 card with balanced 42x46 outer margin)
+  const canvasW = 924;
+  const canvasH = 450;
+  const cardX = 42;
+  const cardY = 46;
+  const cardW = 840;
+  const cardH = 358;
 
-  const isLongBrand = organizerBranding.length > 22;
-  const logoX = isLongBrand ? 148 : 232;
-  const logoCx = logoX + 19;
-  const brandTextX = logoX + 48;
-  const brandFontSize = isLongBrand ? 15.5 : 19;
+  // Dynamic fit sizing so longer event titles / names / tiers never overflow
+  const titleFontSize = fitTextFontSize(mainTitle, 552, 70, "dm-sans-bold", -3.2, 34);
+  const titleLetterSpacing = Number((-3.6 * (titleFontSize / 70)).toFixed(2));
+  const subtitleFontSize = fitTextFontSize(subtitle, 545, 24, "dm-sans-bold", -0.8, 15);
+  const subtitleLetterSpacing = Number((-0.9 * (subtitleFontSize / 24)).toFixed(2));
 
-  const emblemDataUri = EMBLEM_DATA_URI;
+  const dateFontSize = fitTextFontSize(displayDate, 260, 22, "dm-sans-bold", -0.6, 15);
+  const timeFontSize = fitTextFontSize(displayTime, 260, 17.2, "dm-sans-regular", -0.18, 12.5);
+  const venueFontSize = fitTextFontSize(venueName, 272, 22, "dm-sans-bold", -0.6, 15);
+  const venueSubFontSize = fitTextFontSize(venueSubline, 272, 17.2, "dm-sans-regular", -0.18, 12.5);
 
-  // Vertical Ticket Proportions matching AllEvents layout (680 x 1360)
-  const width = 680;
-  const height = 1360;
+  const attendeeFontSize = fitTextFontSize(attendeeName, 258, 20, "dm-sans-bold", -0.5, 13.5);
+  const tierFontSize = fitTextFontSize(stubTierLabel, 196, 21, "space-grotesk-bold", 0.65, 13);
+  const ticketIdFontSize = fitTextFontSize(displayTicketId, 196, 18.7, "dm-mono", 0.3, 12.5);
+  const regIdFontSize = displayRegId
+    ? fitTextFontSize(displayRegId, 196, 13.6, "dm-mono", 1.0, 10)
+    : 13.6;
 
-  const cardX = 34;
-  const cardW = width - cardX * 2; // 612
+  // Multi-ring soft navy shadow matching the 16-ring shadow in Cloud-Ignite-Boarding-Pass.pdf
+  const shadowLayers = Array.from({ length: 14 }, (_, idx) => {
+    const t = idx / 13;
+    const expandX = 10 * (1 - t);
+    const topExpand = 2.8 * (1 - t);
+    const botExpand = 16.5 * (1 - t);
+    const x = (-expandX).toFixed(2);
+    const y = (-topExpand).toFixed(2);
+    const w = (cardW + expandX * 2).toFixed(2);
+    const h = (cardH + topExpand + botExpand).toFixed(2);
+    const rx = (16 + expandX * 0.85).toFixed(2);
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#1E2E4D" fill-opacity="0.017" />`;
+  }).join("");
 
-  const titleLines = wrapText(eventTitle, 36).slice(0, 2);
-  const bannerTitleLines = wrapText(eventTitle, 44).slice(0, 2);
-  const venueFull = venueLocation && !venueName.includes(venueLocation)
-    ? `${venueName}, ${venueLocation}, India`
-    : venueName;
-  const venueLines = wrapText(venueFull, 44).slice(0, 2);
+  const wavesMarkup = BOARDING_PASS_WAVES.map(
+    (w) => `<path d="${w.d}" fill="none" stroke="${w.c}" stroke-width="0.89" />`
+  ).join("");
 
-  const subMeta = [
-    selectedTrack,
-    foodOption && foodOption !== "Not Included" ? foodOption : "",
-  ]
-    .filter(Boolean)
-    .join(" | ");
-  const tierLineText = `${passTypeName}${subMeta ? ` | ${subMeta}` : ""}`.slice(0, 36);
-
-  // Build Payment Summary dynamic rows
-  const paymentRows: Array<{ label: string; value: string; color?: string }> = [
-    { label: "Ticket price", value: `INR ${formatInr(baseAmount)}` },
-  ];
-  if (Number(discountAmount) > 0) {
-    paymentRows.push({
-      label: `Discount${couponCode ? ` (${couponCode})` : ""}`,
-      value: `- INR ${formatInr(discountAmount)}`,
-      color: "#15803D",
-    });
-  }
-  if (Number(convenienceFee) > 0) {
-    paymentRows.push({ label: "Convenience fee", value: `INR ${formatInr(convenienceFee)}` });
-  }
-
-  const taxRows: Array<{ label: string; value: string }> =
-    taxBreakdown.length > 0
-      ? taxBreakdown.map((t) => ({ label: t.label, value: `INR ${formatInr(t.amount)}` }))
-      : Number(taxAmount) > 0
-        ? [{ label: "Taxes", value: `INR ${formatInr(taxAmount)}` }]
-        : [];
-
-  const displayPayDate = paymentDate || new Date().toISOString().split("T")[0];
-  const displayTxn = txnId || `AWS-${passCode}`;
-
-  // Scalloped notches along bottom edge of card 1
-  const scallops = Array.from({ length: 26 }, (_, i) => {
-    const cx = cardX + 12 + i * 23.5;
-    return `<circle cx="${cx}" cy="926" r="7" fill="#EEF2F6" />`;
-  }).join("\n");
-
-  const svg = `
-  <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${canvasW}" height="${canvasH}" viewBox="0 0 ${canvasW} ${canvasH}">
     <defs>
-      <linearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#161E2D" />
-        <stop offset="100%" stop-color="#0F172A" />
-      </linearGradient>
-      <pattern id="gridPat" width="24" height="24" patternUnits="userSpaceOnUse">
-        <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#94A3B8" stroke-opacity="0.12" stroke-width="1" />
-      </pattern>
-      <clipPath id="hdrLogoClip">
-        <circle cx="${logoCx}" cy="64" r="19" />
+      <clipPath id="bp-card-clip">
+        <rect x="0" y="0" width="${cardW}" height="${cardH}" rx="16" ry="16" />
       </clipPath>
-      <clipPath id="qrBadgeClip">
-        <circle cx="340" cy="596" r="18" />
+      <clipPath id="bp-wave-clip">
+        <rect x="376" y="63" width="240" height="136" />
       </clipPath>
     </defs>
 
-    <!-- Slate Backdrop -->
-    <rect width="${width}" height="${height}" fill="#EEF2F6" />
+    <!-- Page Background (#E7EBF1) -->
+    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="#E7EBF1" />
 
-    <!-- ================================================================ -->
-    <!-- CARD 1: MAIN TICKET CARD                                         -->
-    <!-- ================================================================ -->
-    <rect x="${cardX}" y="28" width="${cardW}" height="898" rx="22" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+    <g transform="translate(${cardX}, ${cardY})">
+      <!-- Soft Card Drop Shadow -->
+      ${shadowLayers}
 
-    <!-- Brand Header -->
-    ${emblemDataUri ? `<image href="${emblemDataUri}" x="${logoX}" y="45" width="38" height="38" clip-path="url(#hdrLogoClip)" />` : `<circle cx="${logoCx}" cy="64" r="19" fill="#161E2D" />`}
-    ${renderTextPath({
-      text: organizerBranding.slice(0, 40),
-      x: brandTextX,
-      y: 70,
-      fontSize: brandFontSize,
-      fontType: "black",
-      align: "left",
-      fill: "#161E2D",
-    })}
-    <line x1="${cardX}" y1="100" x2="${cardX + cardW}" y2="100" stroke="#F1F5F9" stroke-width="1.5" />
+      <!-- Main Rounded Boarding Pass Card -->
+      <g clip-path="url(#bp-card-clip)">
+        <!-- Left Main White Panel -->
+        <rect x="0" y="0" width="616" height="${cardH}" fill="#FFFFFF" />
 
-    <!-- Banner Strip -->
-    <rect x="${cardX + 22}" y="118" width="${cardW - 44}" height="122" rx="14" fill="url(#heroGrad)" />
-    <rect x="${cardX + 22}" y="118" width="${cardW - 44}" height="122" rx="14" fill="url(#gridPat)" />
-    <rect x="${cardX + 38}" y="134" width="176" height="22" rx="11" fill="${accentColor}" />
-    ${renderTextPath({
-      text: eventCategory.toUpperCase().slice(0, 22),
-      x: cardX + 126,
-      y: 149,
-      fontSize: 10,
-      fontType: "black",
-      align: "center",
-      fill: "#161E2D",
-    })}
-    ${renderTextPath({
-      text: "LJIET CHAPTER",
-      x: cardX + cardW - 40,
-      y: 149,
-      fontSize: 11,
-      fontType: "bold",
-      align: "right",
-      fill: "#CBD5E1",
-    })}
-    ${bannerTitleLines
-      .map((line, idx) =>
-        renderTextPath({
-          text: line,
-          x: cardX + 38,
-          y: 182 + idx * 21,
-          fontSize: bannerTitleLines.length > 1 ? 17 : 20,
-          fontType: "black",
+        <!-- Top Dark Navy Header Bar -->
+        <rect x="0" y="0" width="616" height="63" fill="#0E2037" />
+
+        <!-- Right Amber Stub Panel -->
+        <rect x="616" y="0" width="224" height="${cardH}" fill="#FFA51B" />
+
+        <!-- Header Left Logos: AWS Student Builder Group + Divider + LJIET Crest -->
+        ${
+          AWS_SBG_LOGO_DATA_URI
+            ? `<image href="${AWS_SBG_LOGO_DATA_URI}" x="22.5" y="7.7" width="118.1" height="47.6" preserveAspectRatio="xMidYMid meet" />`
+            : ""
+        }
+        <line x1="156.1" y1="12.2" x2="156.1" y2="50.6" stroke="#415A78" stroke-width="1.15" />
+        ${
+          LJIET_LOGO_DATA_URI
+            ? `<image href="${LJIET_LOGO_DATA_URI}" x="171.5" y="8.4" width="46.2" height="46.2" preserveAspectRatio="xMidYMid meet" />`
+            : ""
+        }
+
+        <!-- Header Right City -->
+        ${renderTextPath({
+          text: cityHeader,
+          x: 586,
+          y: 37,
+          fontSize: 13,
+          fontType: "dm-mono",
+          align: "right",
+          letterSpacing: 1.6,
+          fill: "#E1EAF5",
+        })}
+
+        <!-- Subtle Blue Contour Waves Behind Event Title -->
+        <g clip-path="url(#bp-wave-clip)">
+          ${wavesMarkup}
+        </g>
+
+        <!-- Event Title & Subtitle -->
+        ${renderTextPath({
+          text: mainTitle,
+          x: 29,
+          y: 137,
+          fontSize: titleFontSize,
+          fontType: "dm-sans-bold",
           align: "left",
-          fill: "#FFFFFF",
-        })
-      )
-      .join("\n")}
-    ${renderTextPath({
-      text: bannerSubtitle.slice(0, 56),
-      x: cardX + 38,
-      y: bannerTitleLines.length > 1 ? 226 : 216,
-      fontSize: 12,
-      fontType: "regular",
-      align: "left",
-      fill: "#CBD5E1",
-    })}
-
-    <!-- YOU ARE ATTENDING + Event Title -->
-    ${renderTextPath({
-      text: "YOU ARE ATTENDING",
-      x: cardX + 26,
-      y: 274,
-      fontSize: 11,
-      fontType: "bold",
-      align: "left",
-      letterSpacing: 1.5,
-      fill: "#64748B",
-    })}
-    ${titleLines
-      .map((line, idx) =>
-        renderTextPath({
-          text: line,
-          x: cardX + 26,
-          y: 304 + idx * 28,
-          fontSize: 23,
-          fontType: "black",
+          letterSpacing: titleLetterSpacing,
+          fill: "#0E2037",
+        })}
+        ${renderTextPath({
+          text: subtitle,
+          x: 33,
+          y: 177,
+          fontSize: subtitleFontSize,
+          fontType: "dm-sans-bold",
           align: "left",
-          fill: "#0F172A",
-        })
-      )
-      .join("\n")}
+          letterSpacing: subtitleLetterSpacing,
+          fill: "#0E2037",
+        })}
 
-    <!-- Date & Time Row (Crisp Calendar Icon) -->
-    <rect x="${cardX + 26}" y="352" width="34" height="34" rx="9" fill="#E0F2FE" />
-    <g transform="translate(${cardX + 34}, 360)" fill="none" stroke="#0972D3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="2" y="3.5" width="14" height="13" rx="2" />
-      <line x1="6" y1="1.5" x2="6" y2="4.5" />
-      <line x1="12" y1="1.5" x2="12" y2="4.5" />
-      <line x1="2" y1="8" x2="16" y2="8" />
-      <circle cx="6" cy="11.5" r="0.8" fill="#0972D3" stroke="none" />
-      <circle cx="9" cy="11.5" r="0.8" fill="#0972D3" stroke="none" />
-      <circle cx="12" cy="11.5" r="0.8" fill="#0972D3" stroke="none" />
-    </g>
-    ${renderTextPath({
-      text: `${eventDate} · ${eventTime} (IST)`,
-      x: cardX + 70,
-      y: 375,
-      fontSize: 15,
-      fontType: "bold",
-      align: "left",
-      fill: "#1E293B",
-    })}
+        <!-- Horizontal Rule 1 -->
+        <line x1="32" y1="200" x2="584" y2="200" stroke="#CBD5E1" stroke-width="1" />
 
-    <!-- Venue Row (Crisp Map Pin Icon) -->
-    <rect x="${cardX + 26}" y="396" width="34" height="34" rx="9" fill="#FFE4E6" />
-    <g transform="translate(${cardX + 34}, 404)" fill="none" stroke="#E11D48" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M9 1.5C5.96 1.5 3.5 3.96 3.5 7c0 4.1 5.5 9.5 5.5 9.5s5.5-5.4 5.5-9.5c0-3.04-2.46-5.5-5.5-5.5z" fill="#E11D48" fill-opacity="0.14" />
-      <circle cx="9" cy="7" r="2" fill="#E11D48" stroke="none" />
-    </g>
-    ${venueLines
-      .map((line, idx) =>
-        renderTextPath({
-          text: line,
-          x: cardX + 70,
-          y: 416 + idx * 19,
-          fontSize: 14,
-          fontType: "bold",
+        <!-- Column 1: DATE & TIME -->
+        ${renderTextPath({
+          text: "DATE & TIME",
+          x: 33,
+          y: 226,
+          fontSize: 12.3,
+          fontType: "dm-mono",
           align: "left",
-          fill: "#1E293B",
-        })
-      )
-      .join("\n")}
+          letterSpacing: 1.45,
+          fill: "#465771",
+        })}
+        ${renderTextPath({
+          text: displayDate,
+          x: 33,
+          y: 253,
+          fontSize: dateFontSize,
+          fontType: "dm-sans-bold",
+          align: "left",
+          letterSpacing: -0.65,
+          fill: "#0E2037",
+        })}
+        ${renderTextPath({
+          text: displayTime,
+          x: 33,
+          y: 277,
+          fontSize: timeFontSize,
+          fontType: "dm-sans-regular",
+          align: "left",
+          letterSpacing: -0.18,
+          fill: "#465771",
+        })}
 
-    <!-- Your Tickets Header -->
-    ${renderTextPath({
-      text: "Your Tickets",
-      x: cardX + 26,
-      y: 468,
-      fontSize: 16,
-      fontType: "black",
-      align: "left",
-      fill: "#0F172A",
-    })}
+        <!-- Column 2: VENUE -->
+        ${renderTextPath({
+          text: "VENUE",
+          x: 309,
+          y: 226,
+          fontSize: 12.3,
+          fontType: "dm-mono",
+          align: "left",
+          letterSpacing: 1.45,
+          fill: "#465771",
+        })}
+        ${renderTextPath({
+          text: venueName,
+          x: 309,
+          y: 253,
+          fontSize: venueFontSize,
+          fontType: "dm-sans-bold",
+          align: "left",
+          letterSpacing: -0.65,
+          fill: "#0E2037",
+        })}
+        ${renderTextPath({
+          text: venueSubline,
+          x: 309,
+          y: 277,
+          fontSize: venueSubFontSize,
+          fontType: "dm-sans-regular",
+          align: "left",
+          letterSpacing: -0.18,
+          fill: "#465771",
+        })}
 
-    <!-- Inner Ticket QR Box -->
-    <rect x="${cardX + 26}" y="484" width="${cardW - 52}" height="414" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+        <!-- Horizontal Rule 2 -->
+        <line x1="32" y1="295" x2="584" y2="295" stroke="#CBD5E1" stroke-width="1" />
 
-    <!-- Centered Unobstructed High-Contrast QR Code -->
-    <image href="${qrDataUrl}" x="230" y="494" width="220" height="220" />
+        <!-- Attendee & Verified Status -->
+        ${renderTextPath({
+          text: "ATTENDEE",
+          x: 33,
+          y: 330,
+          fontSize: 12.5,
+          fontType: "dm-mono",
+          align: "left",
+          letterSpacing: 1.3,
+          fill: "#465771",
+        })}
+        ${renderTextPath({
+          text: attendeeName,
+          x: 128,
+          y: 332,
+          fontSize: attendeeFontSize,
+          fontType: "dm-sans-bold",
+          align: "left",
+          letterSpacing: -0.54,
+          fill: "#0E2037",
+        })}
 
-    <!-- Attendee & Booking ID Row -->
-    ${renderTextPath({
-      text: "ATTENDEE",
-      x: cardX + 48,
-      y: 744,
-      fontSize: 11,
-      fontType: "bold",
-      align: "left",
-      fill: "#94A3B8",
-    })}
-    ${renderTextPath({
-      text: attendeeName.slice(0, 26),
-      x: cardX + 48,
-      y: 769,
-      fontSize: 18,
-      fontType: "black",
-      align: "left",
-      fill: "#0F172A",
-    })}
-    ${renderTextPath({
-      text: `${enrollmentId} · ${department}`.slice(0, 32),
-      x: cardX + 48,
-      y: 790,
-      fontSize: 12,
-      fontType: "regular",
-      align: "left",
-      fill: "#64748B",
-    })}
+        <!-- Verified Check Icon & Label -->
+        <circle cx="411" cy="325" r="8.5" fill="#00705B" />
+        <path d="M407.09,325 L409.98,327.72 L414.995,322.28" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        ${renderTextPath({
+          text: badgeLabel,
+          x: 428,
+          y: 331,
+          fontSize: 16.7,
+          fontType: "dm-sans-bold",
+          align: "left",
+          letterSpacing: -0.3,
+          fill: "#006651",
+        })}
 
-    ${renderTextPath({
-      text: "TICKET ID",
-      x: cardX + cardW - 48,
-      y: 744,
-      fontSize: 11,
-      fontType: "bold",
-      align: "right",
-      fill: "#94A3B8",
-    })}
-    ${renderTextPath({
-      text: `#${passCode}`,
-      x: cardX + cardW - 48,
-      y: 769,
-      fontSize: 18,
-      fontType: "black",
-      align: "right",
-      fill: "#0F172A",
-    })}
-    ${
-      registrationCode
-        ? renderTextPath({
-            text: `REG: ${registrationCode}`,
-            x: cardX + cardW - 48,
-            y: 790,
-            fontSize: 11,
-            fontType: "bold",
-            align: "right",
-            fill: "#64748B",
-          })
-        : ""
-    }
+        <!-- Vertical Perforated Dashed Line -->
+        <line x1="616" y1="16" x2="616" y2="342" stroke="#0E2037" stroke-width="1.25" stroke-dasharray="5 5" />
 
-    <!-- Divider & Pass Tier Row (Crisp Ticket Icon) -->
-    <line x1="${cardX + 44}" y1="812" x2="${cardX + cardW - 44}" y2="812" stroke="#F1F5F9" stroke-width="1.5" />
-    <g transform="translate(${cardX + 44}, 839)" fill="none" stroke="${secondaryColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M2 5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 16 5v2.2a1.8 1.8 0 0 0 0 3.6V13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 13v-2.2a1.8 1.8 0 0 0 0-3.6V5z" fill="${secondaryColor}" fill-opacity="0.12" />
-      <line x1="7" y1="4" x2="7" y2="14" stroke-dasharray="2 2" />
+        <!-- Right Stub: Pass Category -->
+        ${renderTextPath({
+          text: stubTierLabel,
+          x: 728,
+          y: 43,
+          fontSize: tierFontSize,
+          fontType: "space-grotesk-bold",
+          align: "center",
+          letterSpacing: 0.65,
+          fill: "#0E2037",
+        })}
+
+        <!-- Right Stub: White QR Box + Vector QR Modules -->
+        <rect x="639.5" y="64.5" width="177" height="177" rx="8" fill="#FFFFFF" />
+        <path d="${qrPathData}" fill="#0E2037" />
+
+        <!-- Right Stub: Footer Instructions & IDs -->
+        ${renderTextPath({
+          text: "Show at entry",
+          x: 728,
+          y: 265,
+          fontSize: 17,
+          fontType: "dm-sans-bold",
+          align: "center",
+          letterSpacing: -0.36,
+          fill: "#0E2037",
+        })}
+        <line x1="640" y1="281" x2="816" y2="281" stroke="#0E2037" stroke-width="0.7" />
+        ${renderTextPath({
+          text: displayTicketId,
+          x: 728,
+          y: 310,
+          fontSize: ticketIdFontSize,
+          fontType: "dm-mono",
+          align: "center",
+          letterSpacing: 0.3,
+          fill: "#0E2037",
+        })}
+        ${
+          displayRegId
+            ? renderTextPath({
+                text: displayRegId,
+                x: 728,
+                y: 333,
+                fontSize: regIdFontSize,
+                fontType: "dm-mono",
+                align: "center",
+                letterSpacing: 1.0,
+                fill: "#0E2037",
+              })
+            : ""
+        }
+      </g>
+
+      <!-- Perforated Semi-Circle Cutouts -->
+      <circle cx="616" cy="0" r="14" fill="#E7EBF1" />
+      <circle cx="616" cy="${cardH}" r="14" fill="#E7EBF1" />
     </g>
-    ${renderTextPath({
-      text: tierLineText,
-      x: cardX + 70,
-      y: 853,
-      fontSize: 14,
-      fontType: "bold",
-      align: "left",
-      fill: "#334155",
-    })}
-    ${renderTextPath({
-      text: Number(baseAmount) === 0 ? "Free" : `INR ${formatInr(baseAmount)}`,
-      x: cardX + cardW - 48,
-      y: 853,
-      fontSize: 15,
-      fontType: "black",
-      align: "right",
-      fill: "#0F172A",
-    })}
-
-    <!-- Scalloped Edge -->
-    ${scallops}
-
-    <!-- ================================================================ -->
-    <!-- CARD 2: PAYMENT SUMMARY CARD                                     -->
-    <!-- ================================================================ -->
-    <rect x="${cardX}" y="948" width="${cardW}" height="384" rx="22" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
-
-    ${renderTextPath({
-      text: "Payment Summary",
-      x: cardX + 28,
-      y: 990,
-      fontSize: 20,
-      fontType: "black",
-      align: "left",
-      fill: "#0F172A",
-    })}
-
-    <!-- Status Pill -->
-    ${renderTextPath({
-      text: "Status:",
-      x: cardX + 28,
-      y: 1022,
-      fontSize: 13,
-      fontType: "regular",
-      align: "left",
-      fill: "#64748B",
-    })}
-    <rect x="${cardX + 82}" y="1006" width="96" height="24" rx="12" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1" />
-    ${renderTextPath({
-      text: paymentStatus,
-      x: cardX + 130,
-      y: 1022,
-      fontSize: 12,
-      fontType: "bold",
-      align: "center",
-      fill: "#047857",
-    })}
-    ${renderTextPath({
-      text: displayPayDate,
-      x: cardX + 190,
-      y: 1022,
-      fontSize: 13,
-      fontType: "regular",
-      align: "left",
-      fill: "#94A3B8",
-    })}
-
-    <!-- Fee & Discount Breakdown Rows -->
-    ${paymentRows
-      .map((row, idx) => {
-        const y = 1058 + idx * 26;
-        return `
-          ${renderTextPath({ text: row.label, x: cardX + 28, y, fontSize: 14, fontType: "regular", align: "left", fill: row.color || "#475569" })}
-          ${renderTextPath({ text: row.value, x: cardX + cardW - 28, y, fontSize: 14, fontType: "bold", align: "right", fill: row.color || "#0F172A" })}
-        `;
-      })
-      .join("\n")}
-
-    ${taxRows.length > 0 ? `
-      ${renderTextPath({
-        text: "TAXES COLLECTED BY AWS SBG LJIET",
-        x: cardX + 28,
-        y: 1058 + paymentRows.length * 26 + 10,
-        fontSize: 11,
-        fontType: "bold",
-        align: "left",
-        fill: "#94A3B8",
-      })}
-      ${taxRows
-        .map((t, idx) => {
-          const y = 1058 + paymentRows.length * 26 + 34 + idx * 22;
-          return `
-            ${renderTextPath({ text: t.label, x: cardX + 38, y, fontSize: 13, fontType: "regular", align: "left", fill: "#64748B" })}
-            ${renderTextPath({ text: t.value, x: cardX + cardW - 28, y, fontSize: 13, fontType: "bold", align: "right", fill: "#334155" })}
-          `;
-        })
-        .join("\n")}
-    ` : ""}
-
-    <!-- Paid Amount Total -->
-    <line x1="${cardX + 28}" y1="1232" x2="${cardX + cardW - 28}" y2="1232" stroke="#E2E8F0" stroke-width="1.5" />
-    ${renderTextPath({
-      text: "Paid Amount",
-      x: cardX + 28,
-      y: 1266,
-      fontSize: 17,
-      fontType: "black",
-      align: "left",
-      fill: "#0F172A",
-    })}
-    ${renderTextPath({
-      text: `INR ${formatInr(resolvedPaid)}`,
-      x: cardX + cardW - 28,
-      y: 1266,
-      fontSize: 18,
-      fontType: "black",
-      align: "right",
-      fill: "#0F172A",
-    })}
-
-    <!-- TXN ID Pill -->
-    ${renderTextPath({
-      text: "TXN ID:",
-      x: cardX + 28,
-      y: 1304,
-      fontSize: 12,
-      fontType: "bold",
-      align: "left",
-      fill: "#94A3B8",
-    })}
-    <rect x="${cardX + 84}" y="1287" width="320" height="24" rx="6" fill="#F1F5F9" />
-    ${renderTextPath({
-      text: String(displayTxn).slice(0, 38),
-      x: cardX + 94,
-      y: 1303,
-      fontSize: 12,
-      fontType: "regular",
-      align: "left",
-      fill: "#475569",
-    })}
   </svg>
   `.trim();
-
-  return svg;
 }

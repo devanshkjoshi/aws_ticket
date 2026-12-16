@@ -87,13 +87,19 @@ export async function GET(
       payment?.provider_order_id ||
       `AWS-${pass.pass_code}`;
 
+    const registrationCode =
+      booking?.registration_code ||
+      `REG-${String(booking?.id || "").replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+
     const pdfBuffer = await generatePassPdf({
       passCode: pass.pass_code,
+      registrationCode,
       qrToken: pass.qr_token,
       attendeeName: pass.attendee_name,
       enrollmentId: pass.enrollment_id,
       passTypeName: pass.pass_type_name,
       eventTitle: pass.event_title || eventRow?.title || "AWS Student Builder Group",
+      eventSubtitle: eventRow?.subtitle || "",
       eventCategory: eventRow?.category || "AWS Event",
       eventDate: eventDateStr,
       eventTime: evInfo?.event_time || "9:00 AM Onwards",

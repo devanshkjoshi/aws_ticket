@@ -5,23 +5,21 @@ import { generateCodedPassSvg, type CodedPassData } from "./coded-pass-svg";
 export type PassPdfData = CodedPassData;
 
 /**
- * Generates the official AWS SBG LJIET vertical PDF Ticket matching the web ticket design.
- * Renders pure SVG + opentype SVG paths via sharp into a crisp portrait PDF.
- * Uses 150 DPI JPEG stream (~250 effective print DPI on 408x816pt) for 5-8x faster
- * encoding and compact SMTP attachments while preserving sharp typography & QR edges.
+ * Generates the official AWS SBG LJIET horizontal Boarding Pass PDF ticket.
+ * Matches Cloud-Ignite-Boarding-Pass.pdf (0.65 scale on 924x450 design canvas -> 600.6x292.5pt)
+ * using 216 DPI sharp rasterization (~332 effective print DPI) for crisp edges & compact attachments.
  */
 export async function generatePassPdf(data: PassPdfData): Promise<Buffer> {
   const svgString = await generateCodedPassSvg(data);
 
-  const jpgBuffer = await sharp(Buffer.from(svgString), { density: 150 })
-    .flatten({ background: "#EEF2F6" })
-    .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
+  const jpgBuffer = await sharp(Buffer.from(svgString), { density: 216 })
+    .flatten({ background: "#E7EBF1" })
+    .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
     .toBuffer();
 
-  // Aspect ratio matches SVG 680 x 1360 (1 : 2 portrait ticket)
   const pdfDoc = await PDFDocument.create();
-  const pageWidth = 408;
-  const pageHeight = 816;
+  const pageWidth = 600.6;
+  const pageHeight = 292.5;
   const page = pdfDoc.addPage([pageWidth, pageHeight]);
 
   const img = await pdfDoc.embedJpg(jpgBuffer);
