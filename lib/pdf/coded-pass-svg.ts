@@ -278,114 +278,55 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const cardH = 358;
 
   // -------------------------------------------------------------------------
-  // 1. HEADER HERO ZONE (y = 63..200): Event Title + Subtitle with word wrap & explicit \n support
+  // 1. HEADER HERO ZONE (y = 63..200): Event Title ALWAYS 1 line + multi-line Subtitle
   // -------------------------------------------------------------------------
   const titleMaxW = 554;
-  const hasExplicitSubtitleBreaks = /[\r\n]/.test(subtitle);
-  const explicitSubtitleCount = hasExplicitSubtitleBreaks
+  const explicitSubtitleCount = /[\r\n]/.test(subtitle)
     ? subtitle
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean).length
     : 1;
-  const singleLineTitle70Width = measureTextWidthPx(mainTitle, 70, "dm-sans-bold", -3.6);
-  const singleLineSubtitle24Width = measureTextWidthPx(subtitle, 24, "dm-sans-bold", -0.9);
-  const isCanonicalShortHero =
-    !hasExplicitSubtitleBreaks &&
-    singleLineTitle70Width <= titleMaxW &&
-    singleLineSubtitle24Width <= 548;
 
-  let titleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
-  let subtitleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
-  let titleStartY: number;
-  let titleLineGap: number;
-  let subtitleStartY: number;
-  let subtitleLineGap: number;
-  let rule1Y = 200;
+  // Always fit event name onto 1 clean line with smaller balanced max size (48px)
+  const rawTitleFs = fitTextFontSize(mainTitle, titleMaxW, 48, "dm-sans-bold", -1.4, 20);
+  const titleLetterSpacing = Number((-0.03 * rawTitleFs).toFixed(2));
+  const finalTitleFs = fitTextFontSize(
+    mainTitle,
+    titleMaxW,
+    rawTitleFs,
+    "dm-sans-bold",
+    titleLetterSpacing,
+    18
+  );
+  const titleBlock = {
+    lines: [mainTitle],
+    fontSize: finalTitleFs,
+    letterSpacing: Number((-0.03 * finalTitleFs).toFixed(2)),
+  };
 
-  if (isCanonicalShortHero) {
-    // Exact coordinates of Cloud-Ignite-Boarding-Pass.pdf
-    titleBlock = { lines: [mainTitle], fontSize: 70, letterSpacing: -3.6 };
-    subtitleBlock = { lines: subtitle ? [subtitle] : [], fontSize: 24, letterSpacing: -0.9 };
-    titleStartY = 137;
-    titleLineGap = 0;
-    subtitleStartY = 177;
-    subtitleLineGap = 0;
-  } else {
-    // Check if title looks clean on 1 line at >= 46px; otherwise cleanly wrap onto 2 lines
-    const fits1LineLarge = measureTextWidthPx(mainTitle, 46, "dm-sans-bold", -1.9) <= titleMaxW;
-    if (fits1LineLarge) {
-      const oneLineFs = fitTextFontSize(mainTitle, titleMaxW, 64, "dm-sans-bold", -2.6, 46);
-      titleBlock = {
-        lines: [mainTitle],
-        fontSize: oneLineFs,
-        letterSpacing: Number((-2.6 * (oneLineFs / 64)).toFixed(2)),
-      };
-    } else {
-      titleBlock = fitWrappedBlock({
-        text: mainTitle,
-        maxWidth: titleMaxW,
-        maxLines: 2,
-        sizes: [42, 38, 34, 30, 26],
-        fontType: "dm-sans-bold",
-        letterSpacingRatio: -0.04,
-      });
-    }
+  const targetSubMaxLines = Math.min(4, Math.max(2, explicitSubtitleCount));
+  const subtitleBlock = fitWrappedBlock({
+    text: subtitle,
+    maxWidth: 550,
+    maxLines: targetSubMaxLines,
+    sizes: explicitSubtitleCount >= 3 ? [15.5, 14, 12.8, 11.8] : [18, 16.5, 15, 13.5, 12],
+    fontType: "dm-sans-bold",
+    letterSpacingRatio: -0.02,
+  });
 
-    const titleIsMultiLine = titleBlock.lines.length > 1;
-    const targetSubMaxLines = Math.min(4, Math.max(2, explicitSubtitleCount));
-    subtitleBlock = fitWrappedBlock({
-      text: subtitle,
-      maxWidth: 550,
-      maxLines: targetSubMaxLines,
-      sizes:
-        titleIsMultiLine || explicitSubtitleCount >= 3
-          ? [15.5, 14, 13, 11.8]
-          : [22, 19, 16.5, 14.5, 12.5],
-      fontType: "dm-sans-bold",
-      letterSpacingRatio: -0.025,
-    });
-
-    if (titleBlock.lines.length === 1 && subtitleBlock.lines.length <= 1) {
-      titleStartY = 132;
-      titleLineGap = 0;
-      subtitleStartY = 174;
-      subtitleLineGap = 0;
-      rule1Y = 200;
-    } else if (titleBlock.lines.length === 1 && subtitleBlock.lines.length >= 2) {
-      const subCount = subtitleBlock.lines.length;
-      titleStartY = subCount >= 3 ? 112 : 120;
-      titleLineGap = 0;
-      subtitleStartY = subCount >= 3 ? 142 : 158;
-      subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 4 : 5);
-      rule1Y = Math.max(200, subtitleStartY + (subCount - 1) * subtitleLineGap + 14);
-    } else if (titleBlock.lines.length >= 2 && subtitleBlock.lines.length <= 1) {
-      titleStartY = 108;
-      titleLineGap = titleBlock.fontSize + 6;
-      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + 30;
-      subtitleLineGap = 0;
-      rule1Y = Math.max(200, subtitleStartY + 18);
-    } else {
-      // Both title and subtitle need 2+ lines
-      const subCount = subtitleBlock.lines.length;
-      titleBlock = fitWrappedBlock({
-        text: mainTitle,
-        maxWidth: titleMaxW,
-        maxLines: 2,
-        sizes: subCount >= 3 ? [32, 29, 26] : [36, 33, 30, 27],
-        fontType: "dm-sans-bold",
-        letterSpacingRatio: -0.038,
-      });
-      titleStartY = subCount >= 3 ? 95 : 100;
-      titleLineGap = titleBlock.fontSize + 3;
-      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + (subCount >= 3 ? 20 : 24);
-      subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 3.5 : 4);
-      rule1Y = Math.max(202, subtitleStartY + (subCount - 1) * subtitleLineGap + 12);
-    }
-  }
+  const subCount = subtitleBlock.lines.length;
+  const titleStartY = subCount >= 3 ? 105 : subCount === 2 ? 114 : 124;
+  const subtitleStartY =
+    titleStartY + Math.max(24, Math.round(titleBlock.fontSize * 0.72) + 12);
+  const subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 4 : 5);
+  const rule1Y =
+    subCount > 0
+      ? Math.max(198, subtitleStartY + (subCount - 1) * subtitleLineGap + 18)
+      : 198;
 
   // -------------------------------------------------------------------------
-  // 2. LOGISTICS ZONE (rule1Y .. rule2Y): DATE & TIME + VENUE with word wrap
+  // 2. LOGISTICS ZONE (rule1Y .. rule2Y): Smaller Date/Time & Venue with address wrap
   // -------------------------------------------------------------------------
   const venueMaxW = 275; // x = 309 .. 584
   const dateMaxW = 260;  // x = 33 .. 293
@@ -394,9 +335,9 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     text: venueName,
     maxWidth: venueMaxW,
     maxLines: 2,
-    sizes: [22, 19, 17, 15.5, 14.5],
+    sizes: [17, 15.2, 14, 13],
     fontType: "dm-sans-bold",
-    letterSpacingRatio: -0.028,
+    letterSpacingRatio: -0.024,
   });
 
   const venueNameSingle = venueNameBlock.lines.length <= 1;
@@ -404,7 +345,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     text: venueSubline,
     maxWidth: venueMaxW,
     maxLines: venueNameSingle ? 3 : 2,
-    sizes: venueNameSingle ? [17.2, 14.5, 13, 12] : [13.2, 12.2, 11.2],
+    sizes: venueNameSingle ? [13.8, 12.8, 11.8] : [12.8, 11.8, 11],
     fontType: "dm-sans-regular",
     letterSpacingRatio: -0.01,
   });
@@ -413,48 +354,40 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     text: displayDate,
     maxWidth: dateMaxW,
     maxLines: 1,
-    sizes: [22, 19, 17, 15],
+    sizes: [17, 15.5, 14],
     fontType: "dm-sans-bold",
-    letterSpacingRatio: -0.028,
+    letterSpacingRatio: -0.024,
   });
 
   const timeBlock = fitWrappedBlock({
     text: displayTime,
     maxWidth: dateMaxW,
     maxLines: 2,
-    sizes: [17.2, 15.5, 14, 12.5],
+    sizes: [13.8, 12.8, 11.8],
     fontType: "dm-sans-regular",
     letterSpacingRatio: -0.01,
   });
 
-  const isCanonicalShortLogistics =
-    venueNameBlock.lines.length === 1 &&
-    addressBlock.lines.length === 1 &&
-    timeBlock.lines.length === 1 &&
-    rule1Y === 200;
-
   const isDenseLogistics = !venueNameSingle && addressBlock.lines.length >= 2;
-  const metaLabelY = rule1Y + (isDenseLogistics ? 18 : 23);
-  const valueStartY = metaLabelY + (isDenseLogistics ? 21 : 25);
-  const venueNameLineGap = venueNameBlock.fontSize + (isDenseLogistics ? 2 : 3);
+  const metaLabelY = rule1Y + (isDenseLogistics ? 18 : 22);
+  const valueStartY = metaLabelY + (isDenseLogistics ? 20 : 22);
+  const venueNameLineGap = venueNameBlock.fontSize + 3;
   const lastVenueNameY = valueStartY + (Math.max(1, venueNameBlock.lines.length) - 1) * venueNameLineGap;
-  const addressStartY = lastVenueNameY + (isDenseLogistics ? 17 : 22);
-  const addressLineGap = addressBlock.fontSize + (isDenseLogistics ? 2.5 : 4);
+  const addressStartY = lastVenueNameY + (isDenseLogistics ? 17 : 20);
+  const addressLineGap = addressBlock.fontSize + 4;
   const lastAddressY =
     addressStartY + Math.max(0, addressBlock.lines.length - 1) * addressLineGap;
 
-  const timeStartY = valueStartY + (isDenseLogistics ? 22 : 24);
+  const timeStartY = valueStartY + 20;
   const timeLineGap = timeBlock.fontSize + 4;
   const lastTimeY = timeStartY + Math.max(0, timeBlock.lines.length - 1) * timeLineGap;
 
-  const rule2Y = isCanonicalShortLogistics
-    ? 295
-    : Math.min(308, Math.max(295, Math.max(lastAddressY, lastTimeY) + 12));
+  const rule2Y = Math.min(306, Math.max(295, Math.max(lastAddressY, lastTimeY) + 14));
 
-  const attendeeBaselineY = isCanonicalShortLogistics ? 330 : Math.min(335, rule2Y + 29);
-  const attendeeNameBaselineY = isCanonicalShortLogistics ? 332 : attendeeBaselineY + 1;
-  const badgeCircleCy = isCanonicalShortLogistics ? 325 : attendeeBaselineY - 5;
-  const badgeTextBaselineY = isCanonicalShortLogistics ? 331 : attendeeBaselineY + 1;
+  const attendeeBaselineY = Math.min(334, rule2Y + 32);
+  const attendeeNameBaselineY = attendeeBaselineY + 1;
+  const badgeCircleCy = attendeeBaselineY - 5;
+  const badgeTextBaselineY = attendeeBaselineY + 1;
 
   // -------------------------------------------------------------------------
   // 3. ATTENDEE + RIGHT STUB SIZES
@@ -580,11 +513,11 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
           ${wavesMarkup}
         </g>
 
-        <!-- Event Title & Subtitle (word-wrapped cleanly for long names) -->
+        <!-- Event Title & Subtitle (single-line event name + multi-line subtitle) -->
         ${renderLines(titleBlock.lines, {
-          x: 29,
+          x: 32,
           startY: titleStartY,
-          lineGap: titleLineGap,
+          lineGap: 0,
           fontSize: titleBlock.fontSize,
           fontType: "dm-sans-bold",
           letterSpacing: titleBlock.letterSpacing,
