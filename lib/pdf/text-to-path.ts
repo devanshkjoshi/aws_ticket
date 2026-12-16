@@ -93,6 +93,7 @@ export function fitTextFontSize(
 
 /**
  * Word-wraps text cleanly against actual glyph widths so lines never exceed maxWidth.
+ * Preserves explicit newline breaks (`\n`) entered in multi-line inputs.
  */
 export function wrapTextByWidth(
   text: string,
@@ -101,23 +102,39 @@ export function wrapTextByWidth(
   type: FontType = "bold",
   letterSpacing = 0
 ): string[] {
-  const clean = (text || "").trim().replace(/\s+/g, " ");
-  if (!clean) return [];
-
-  const words = clean.split(" ");
+  const rawParagraphs = (text || "").split(/\r?\n/);
   const lines: string[] = [];
-  let current = "";
 
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (measureTextWidthPx(candidate, fontSize, type, letterSpacing) <= maxWidth) {
-      current = candidate;
-    } else if (current) {
-      lines.push(current);
-      if (measureTextWidthPx(word, fontSize, type, letterSpacing) <= maxWidth) {
-        current = word;
+  for (const para of rawParagraphs) {
+    const clean = para.trim().replace(/[ \t]+/g, " ");
+    if (!clean) continue;
+
+    const words = clean.split(" ");
+    let current = "";
+
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (measureTextWidthPx(candidate, fontSize, type, letterSpacing) <= maxWidth) {
+        current = candidate;
+      } else if (current) {
+        lines.push(current);
+        if (measureTextWidthPx(word, fontSize, type, letterSpacing) <= maxWidth) {
+          current = word;
+        } else {
+          // Long unspaced token fallback
+          let chunk = "";
+          for (const ch of word) {
+            const next = chunk + ch;
+            if (measureTextWidthPx(next, fontSize, type, letterSpacing) <= maxWidth) {
+              chunk = next;
+            } else {
+              if (chunk) lines.push(chunk);
+              chunk = ch;
+            }
+          }
+          current = chunk;
+        }
       } else {
-        // Long unspaced token fallback
         let chunk = "";
         for (const ch of word) {
           const next = chunk + ch;
@@ -130,22 +147,11 @@ export function wrapTextByWidth(
         }
         current = chunk;
       }
-    } else {
-      let chunk = "";
-      for (const ch of word) {
-        const next = chunk + ch;
-        if (measureTextWidthPx(next, fontSize, type, letterSpacing) <= maxWidth) {
-          chunk = next;
-        } else {
-          if (chunk) lines.push(chunk);
-          chunk = ch;
-        }
-      }
-      current = chunk;
     }
+
+    if (current) lines.push(current);
   }
 
-  if (current) lines.push(current);
   return lines;
 }
 

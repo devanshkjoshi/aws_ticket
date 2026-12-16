@@ -309,7 +309,7 @@ export default function AdminEventsManagerPage() {
                 </div>
 
                 <h2 className="text-base font-extrabold text-content-primary">{ev.title}</h2>
-                <p className="text-xs text-content-muted mt-0.5 line-clamp-2">{ev.subtitle || ev.description}</p>
+                <p className="text-xs text-content-muted mt-0.5 line-clamp-2 whitespace-pre-line">{ev.subtitle || ev.description}</p>
 
                 <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-content-secondary">
                   <span className="inline-flex items-center gap-1">
@@ -478,12 +478,14 @@ export default function AdminEventsManagerPage() {
               </div>
 
               <div>
-                <label className="block font-semibold text-content-secondary mb-1">Subtitle / Short Pitch</label>
-                <input
-                  type="text"
+                <label className="block font-semibold text-content-secondary mb-1">
+                  Subtitle / Short Pitch <span className="font-normal text-content-muted">(multi-line allowed)</span>
+                </label>
+                <textarea
+                  rows={3}
                   value={newEvent.subtitle}
                   onChange={(e) => setNewEvent({ ...newEvent, subtitle: e.target.value })}
-                  placeholder="Hands-on AWS Lambda & API Gateway lab"
+                  placeholder="Line 1: Hands-on AWS Lambda & API Gateway lab&#10;Line 2: Speaker details"
                   className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-content-primary"
                 />
               </div>

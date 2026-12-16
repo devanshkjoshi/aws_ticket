@@ -437,12 +437,13 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="text-[11px] font-bold text-content-secondary block mb-1">
-                    Subtitle
+                    Subtitle <span className="font-normal text-content-muted">(supports Enter for multi-line on pass)</span>
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={3}
                     value={form.subtitle}
                     onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
+                    placeholder="Line 1: Workshop tagline or edition&#10;Line 2: Speaker / Track details"
                     className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-xs text-content-primary"
                   />
                 </div>

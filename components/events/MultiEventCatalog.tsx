@@ -175,7 +175,7 @@ export const MultiEventCatalog: React.FC<MultiEventCatalogProps> = ({ events }) 
                       <h3 className="text-lg font-extrabold font-display text-content-primary leading-snug">
                         {ev.title}
                       </h3>
-                      <p className="text-xs text-content-secondary mt-1 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-content-secondary mt-1 line-clamp-2 leading-relaxed whitespace-pre-line">
                         {ev.subtitle || ev.description}
                       </p>
                     </div>

@@ -278,13 +278,22 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const cardH = 358;
 
   // -------------------------------------------------------------------------
-  // 1. HEADER HERO ZONE (y = 63..200): Event Title + Subtitle with word wrap
+  // 1. HEADER HERO ZONE (y = 63..200): Event Title + Subtitle with word wrap & explicit \n support
   // -------------------------------------------------------------------------
   const titleMaxW = 554;
+  const hasExplicitSubtitleBreaks = /[\r\n]/.test(subtitle);
+  const explicitSubtitleCount = hasExplicitSubtitleBreaks
+    ? subtitle
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean).length
+    : 1;
   const singleLineTitle70Width = measureTextWidthPx(mainTitle, 70, "dm-sans-bold", -3.6);
   const singleLineSubtitle24Width = measureTextWidthPx(subtitle, 24, "dm-sans-bold", -0.9);
   const isCanonicalShortHero =
-    singleLineTitle70Width <= titleMaxW && singleLineSubtitle24Width <= 548;
+    !hasExplicitSubtitleBreaks &&
+    singleLineTitle70Width <= titleMaxW &&
+    singleLineSubtitle24Width <= 548;
 
   let titleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
   let subtitleBlock: { lines: string[]; fontSize: number; letterSpacing: number };
@@ -324,11 +333,15 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     }
 
     const titleIsMultiLine = titleBlock.lines.length > 1;
+    const targetSubMaxLines = Math.min(4, Math.max(2, explicitSubtitleCount));
     subtitleBlock = fitWrappedBlock({
       text: subtitle,
       maxWidth: 550,
-      maxLines: titleIsMultiLine ? 2 : 2,
-      sizes: titleIsMultiLine ? [16.5, 15, 13.5, 12] : [22, 19, 16.5, 14.5, 12.5],
+      maxLines: targetSubMaxLines,
+      sizes:
+        titleIsMultiLine || explicitSubtitleCount >= 3
+          ? [15.5, 14, 13, 11.8]
+          : [22, 19, 16.5, 14.5, 12.5],
       fontType: "dm-sans-bold",
       letterSpacingRatio: -0.025,
     });
@@ -340,11 +353,12 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
       subtitleLineGap = 0;
       rule1Y = 200;
     } else if (titleBlock.lines.length === 1 && subtitleBlock.lines.length >= 2) {
-      titleStartY = 120;
+      const subCount = subtitleBlock.lines.length;
+      titleStartY = subCount >= 3 ? 112 : 120;
       titleLineGap = 0;
-      subtitleStartY = 158;
-      subtitleLineGap = subtitleBlock.fontSize + 5;
-      rule1Y = Math.max(200, subtitleStartY + (subtitleBlock.lines.length - 1) * subtitleLineGap + 16);
+      subtitleStartY = subCount >= 3 ? 142 : 158;
+      subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 4 : 5);
+      rule1Y = Math.max(200, subtitleStartY + (subCount - 1) * subtitleLineGap + 14);
     } else if (titleBlock.lines.length >= 2 && subtitleBlock.lines.length <= 1) {
       titleStartY = 108;
       titleLineGap = titleBlock.fontSize + 6;
@@ -352,20 +366,21 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
       subtitleLineGap = 0;
       rule1Y = Math.max(200, subtitleStartY + 18);
     } else {
-      // Both title and subtitle need 2 lines
+      // Both title and subtitle need 2+ lines
+      const subCount = subtitleBlock.lines.length;
       titleBlock = fitWrappedBlock({
         text: mainTitle,
         maxWidth: titleMaxW,
         maxLines: 2,
-        sizes: [36, 33, 30, 27],
+        sizes: subCount >= 3 ? [32, 29, 26] : [36, 33, 30, 27],
         fontType: "dm-sans-bold",
         letterSpacingRatio: -0.038,
       });
-      titleStartY = 100;
-      titleLineGap = titleBlock.fontSize + 4;
-      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + 24;
-      subtitleLineGap = subtitleBlock.fontSize + 4;
-      rule1Y = Math.max(202, subtitleStartY + (subtitleBlock.lines.length - 1) * subtitleLineGap + 14);
+      titleStartY = subCount >= 3 ? 95 : 100;
+      titleLineGap = titleBlock.fontSize + 3;
+      subtitleStartY = titleStartY + (titleBlock.lines.length - 1) * titleLineGap + (subCount >= 3 ? 20 : 24);
+      subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 3.5 : 4);
+      rule1Y = Math.max(202, subtitleStartY + (subCount - 1) * subtitleLineGap + 12);
     }
   }
 
