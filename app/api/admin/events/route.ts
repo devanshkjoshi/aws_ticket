@@ -493,6 +493,13 @@ export async function PATCH(request: NextRequest) {
       throw new Error(error.message);
     }
 
+    if (updatePayload.title) {
+      await supabase
+        .from("passes")
+        .update({ event_title: updatePayload.title })
+        .eq("event_id", id);
+    }
+
     // Legacy single-tier update
     if (passTypeId && (price !== undefined || passName !== undefined || earlyBirdPrice !== undefined)) {
       const ptPayload: any = { updated_at: new Date().toISOString() };

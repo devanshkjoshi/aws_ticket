@@ -255,7 +255,7 @@ export default function AttendeePortalPage() {
                         const pass = Array.isArray(b.passes) ? b.passes[0] : b.passes;
                         const ev = Array.isArray(b.events) ? b.events[0] : b.events;
                         const payment = Array.isArray(b.payments) ? b.payments[0] : b.payments;
-                        const eventTitle = pass?.event_title || ev?.title || "AWS Event";
+                        const eventTitle = ev?.title || pass?.event_title || "AWS Event";
                         const isExpanded = expandedBookingId === b.id;
 
                         return (

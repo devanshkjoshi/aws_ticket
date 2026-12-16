@@ -751,9 +751,9 @@ export default function AdminAttendeesPage() {
                             • {pass.pass_code}
                           </span>
                         )}
-                        {(pass?.event_title || attendee.events?.title) && (
+                        {(attendee.events?.title || pass?.event_title) && (
                           <span className="px-1.5 py-0.5 rounded bg-accent-secondary/15 text-accent-secondary text-[9.5px] font-semibold">
-                            {pass?.event_title || attendee.events?.title}
+                            {attendee.events?.title || pass?.event_title}
                           </span>
                         )}
                         {attendee.selected_track && (

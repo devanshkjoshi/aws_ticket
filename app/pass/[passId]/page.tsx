@@ -106,7 +106,7 @@ export default async function PassPage({ params, searchParams }: PassPageProps) 
     attendeeName: pass.attendee_name,
     enrollmentId: pass.enrollment_id,
     passTypeName: pass.pass_type_name,
-    eventTitle: pass.event_title || eventRow?.title || "AWS Student Builder Group",
+    eventTitle: eventRow?.title || pass.event_title || "AWS Student Builder Group",
     eventCategory: eventRow?.category || "AWS Event",
     eventDate: eventDateStr,
     eventTime: evInfo?.event_time || "9:00 AM Onwards",

@@ -86,7 +86,7 @@ export async function GET(
         mobileNumber: booking?.mobile_number || "",
         foodOption: resolvedFoodOption,
         passTypeName: pass.pass_type_name,
-        eventTitle: pass.event_title || eventRow?.title || "AWS Student Builder Group",
+        eventTitle: eventRow?.title || pass.event_title || "AWS Student Builder Group",
         entryStatus: pass.entry_status,
         status: pass.status,
         enteredAt: pass.entered_at,

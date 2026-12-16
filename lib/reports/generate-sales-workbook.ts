@@ -186,7 +186,7 @@ export async function fetchSalesReportData(eventId?: string): Promise<SalesRepor
       sNo: idx + 1,
       bookingId: b.id,
       eventId: b.event_id || null,
-      eventTitle: pass?.event_title || evObj?.title || "AWS Event",
+      eventTitle: evObj?.title || pass?.event_title || "AWS Event",
       passId: pass?.id,
       passCode: pass?.pass_code || "N/A",
       name: b.full_name || "-",
