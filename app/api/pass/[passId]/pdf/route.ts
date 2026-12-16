@@ -119,6 +119,7 @@ export async function GET(
       paymentStatus: booking?.status === "CONFIRMED" ? "Completed" : booking?.status || "Completed",
       paymentDate,
       txnId,
+      ticketDesign: eventRow?.ticket_design_json || null,
     });
 
     const response = new NextResponse(pdfBuffer as any);

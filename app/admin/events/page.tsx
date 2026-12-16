@@ -39,6 +39,7 @@ export default function AdminEventsManagerPage() {
 
   const [newEvent, setNewEvent] = useState({
     title: "",
+    eventSubheading: "",
     slug: "",
     subtitle: "",
     category: "Cloud Ignite",
@@ -100,6 +101,7 @@ export default function AdminEventsManagerPage() {
       setShowCreateModal(false);
       setNewEvent({
         title: "",
+        eventSubheading: "",
         slug: "",
         subtitle: "",
         category: "Cloud Ignite",
@@ -316,9 +318,9 @@ export default function AdminEventsManagerPage() {
                     <Calendar className="w-3.5 h-3.5 text-accent-primary" />
                     {ev.formattedDate.short} · {ev.eventTime}
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-accent-secondary" />
-                    {ev.venueName}
+                  <span className="inline-flex items-start gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-accent-secondary shrink-0 mt-0.5" />
+                    <span className="whitespace-pre-line">{ev.venueName}</span>
                   </span>
                 </div>
 
@@ -453,6 +455,19 @@ export default function AdminEventsManagerPage() {
                 />
               </div>
 
+              <div>
+                <label className="block font-semibold text-content-secondary mb-1">
+                  Event Name Sub-Heading <span className="font-normal text-content-muted">(optional, lighter on pass)</span>
+                </label>
+                <input
+                  type="text"
+                  value={newEvent.eventSubheading}
+                  onChange={(e) => setNewEvent({ ...newEvent, eventSubheading: e.target.value })}
+                  placeholder="e.g. LJIET Chapter · Hands-On Edition"
+                  className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-content-primary"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-content-secondary mb-1">URL Slug (optional)</label>
@@ -515,9 +530,11 @@ export default function AdminEventsManagerPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-content-secondary mb-1">Venue Name *</label>
-                  <input
-                    type="text"
+                  <label className="block font-semibold text-content-secondary mb-1">
+                    Venue Name * <span className="font-normal text-content-muted">(multi-line allowed)</span>
+                  </label>
+                  <textarea
+                    rows={2}
                     required
                     value={newEvent.venueName}
                     onChange={(e) => setNewEvent({ ...newEvent, venueName: e.target.value })}

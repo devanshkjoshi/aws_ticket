@@ -72,6 +72,7 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
 
   const [form, setForm] = useState({
     title: event.title,
+    eventSubheading: event.eventSubheading || event.ticketDesign?.eventSubheading || "",
     subtitle: event.subtitle,
     category: event.category,
     description: event.description,
@@ -266,6 +267,7 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
         body: JSON.stringify({
           id: event.id,
           title: form.title,
+          eventSubheading: form.eventSubheading,
           subtitle: form.subtitle,
           category: form.category,
           description: form.description,
@@ -410,6 +412,18 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
                     className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-xs font-semibold text-content-primary"
                   />
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-bold text-content-secondary block mb-1">
+                    Event Name Sub-Heading <span className="font-normal text-content-muted">(lighter line right below Event Name on pass)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={form.eventSubheading}
+                    onChange={(e) => setForm({ ...form, eventSubheading: e.target.value })}
+                    placeholder="e.g. AWS Student Builder Group · LJIET Edition"
+                    className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-xs text-content-primary"
+                  />
+                </div>
                 <div>
                   <label className="text-[11px] font-bold text-content-secondary block mb-1">
                     Category
@@ -483,12 +497,13 @@ export const EventEditorModal: React.FC<EventEditorModalProps> = ({
                 </div>
                 <div>
                   <label className="text-[11px] font-bold text-content-secondary block mb-1">
-                    Venue Name
+                    Venue Name <span className="font-normal text-content-muted">(multi-line allowed)</span>
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     value={form.venueName}
                     onChange={(e) => setForm({ ...form, venueName: e.target.value })}
+                    placeholder="Line 1: Architecture Auditorium&#10;Line 2: LJ University"
                     className="w-full bg-bg-elevated border border-border-default rounded-input px-3 py-2 text-xs text-content-primary"
                   />
                 </div>

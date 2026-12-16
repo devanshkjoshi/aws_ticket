@@ -21,6 +21,7 @@ export interface CodedPassData {
   enrollmentId: string;
   passTypeName?: string;
   eventTitle?: string;
+  eventSubheading?: string;
   eventSubtitle?: string;
   eventCategory?: string;
   department?: string;
@@ -45,6 +46,7 @@ export interface CodedPassData {
   paymentDate?: string;
   txnId?: string;
   ticketDesign?: {
+    eventSubheading?: string;
     accentColor?: string;
     secondaryColor?: string;
     organizerBranding?: string;
@@ -80,33 +82,7 @@ function formatAttendeeName(rawName?: string): string {
     .join(" ");
 }
 
-function splitEventTitleAndSubtitle(
-  title: string,
-  explicitSubtitle?: string,
-  fallbackSubtitle?: string
-): { mainTitle: string; subtitle: string } {
-  const cleanTitle = (title || "Cloud Ignite").trim();
-  const cleanExplicit = (explicitSubtitle || "").trim();
-  if (cleanExplicit && cleanExplicit.toLowerCase() !== cleanTitle.toLowerCase()) {
-    return { mainTitle: cleanTitle, subtitle: cleanExplicit };
-  }
-
-  const separators = [" — ", " – ", " | ", ": "];
-  for (const sep of separators) {
-    const idx = cleanTitle.indexOf(sep);
-    if (idx > 0 && idx < cleanTitle.length - sep.length) {
-      return {
-        mainTitle: cleanTitle.slice(0, idx).trim(),
-        subtitle: cleanTitle.slice(idx + sep.length).trim(),
-      };
-    }
-  }
-
-  return {
-    mainTitle: cleanTitle,
-    subtitle: (fallbackSubtitle || "AWS Student Builder Group · LJIET").trim(),
-  };
-}
+// Event title on pass is always kept identical to the event's title (no splitting).
 
 function formatBoardingPassDate(rawDate?: string): string {
   const raw = (rawDate || "").trim();
@@ -214,6 +190,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     enrollmentId = "",
     passTypeName = "Builder Pass",
     eventTitle = "Cloud Ignite — AWS Architecture Summit",
+    eventSubheading,
     eventSubtitle,
     eventCategory = "AWS Student Builder Group",
     eventDate = "2026-12-20",
@@ -231,11 +208,12 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   } = data;
 
   const formattedAttendeeName = formatAttendeeName(attendeeName);
-  const { mainTitle, subtitle } = splitEventTitleAndSubtitle(
-    eventTitle,
-    eventSubtitle,
-    ticketDesign?.bannerSubtitle || eventCategory
-  );
+  // 1. Event name on pass is strictly the exact event title
+  const mainTitle = (eventTitle || "AWS Event").trim();
+  // 2. Lighter Event Name Sub-Heading right below Event Name
+  const resolvedSubheading = (eventSubheading || ticketDesign?.eventSubheading || "").trim();
+  // 3. Multi-line Event Subtitle below Sub-Heading
+  const subtitle = (eventSubtitle || "").trim();
 
   // Header city is always AHMEDABAD unless explicitly overridden via eventCity
   const cityHeader = (eventCity || "AHMEDABAD").trim().toUpperCase();
@@ -275,7 +253,10 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const cardH = 358;
 
   // -------------------------------------------------------------------------
-  // 1. HEADER HERO ZONE (y = 63..200): Event Title ALWAYS 1 line + multi-line Subtitle
+  // 1. HEADER HERO ZONE (y = 63..200):
+  //    Line 1: Event Name (1 line, exact event title)
+  //    Line 2 (optional): Event Name Sub-Heading (lighter regular weight & color)
+  //    Line 3+ (optional): Multi-line Event Subtitle
   // -------------------------------------------------------------------------
   const titleMaxW = 554;
   const explicitSubtitleCount = /[\r\n]/.test(subtitle)
@@ -283,9 +264,11 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean).length
-    : 1;
+    : subtitle
+      ? 1
+      : 0;
 
-  // Always fit event name onto 1 clean line with smaller balanced max size (48px)
+  // Always fit event name onto 1 clean line with balanced max size (48px)
   const rawTitleFs = fitTextFontSize(mainTitle, titleMaxW, 48, "dm-sans-bold", -1.4, 20);
   const titleLetterSpacing = Number((-0.03 * rawTitleFs).toFixed(2));
   const finalTitleFs = fitTextFontSize(
@@ -302,37 +285,77 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
     letterSpacing: Number((-0.03 * finalTitleFs).toFixed(2)),
   };
 
-  const targetSubMaxLines = Math.min(4, Math.max(2, explicitSubtitleCount));
-  const subtitleBlock = fitWrappedBlock({
-    text: subtitle,
-    maxWidth: 550,
-    maxLines: targetSubMaxLines,
-    sizes: explicitSubtitleCount >= 3 ? [15.5, 14, 12.8, 11.8] : [18, 16.5, 15, 13.5, 12],
-    fontType: "dm-sans-bold",
-    letterSpacingRatio: -0.02,
-  });
+  // Optional lighter Event Name Sub-Heading right under Event Name
+  const subheadingBlock = resolvedSubheading
+    ? fitWrappedBlock({
+        text: resolvedSubheading,
+        maxWidth: 550,
+        maxLines: 2,
+        sizes: [15.5, 14, 12.8, 11.8],
+        fontType: "dm-sans-regular",
+        letterSpacingRatio: -0.012,
+      })
+    : { lines: [], fontSize: 15, letterSpacing: -0.18 };
 
+  const targetSubMaxLines = Math.min(4, Math.max(2, explicitSubtitleCount));
+  const subtitleBlock = subtitle
+    ? fitWrappedBlock({
+        text: subtitle,
+        maxWidth: 550,
+        maxLines: targetSubMaxLines,
+        sizes:
+          explicitSubtitleCount >= 3 || (resolvedSubheading && explicitSubtitleCount >= 2)
+            ? [14.5, 13.5, 12.5, 11.5]
+            : [18, 16.5, 15, 13.5, 12],
+        fontType: "dm-sans-bold",
+        letterSpacingRatio: -0.02,
+      })
+    : { lines: [], fontSize: 16, letterSpacing: -0.32 };
+
+  const subhCount = subheadingBlock.lines.length;
   const subCount = subtitleBlock.lines.length;
-  const titleStartY = subCount >= 3 ? 105 : subCount === 2 ? 114 : 124;
-  const subtitleStartY =
-    titleStartY + Math.max(24, Math.round(titleBlock.fontSize * 0.72) + 12);
-  const subtitleLineGap = subtitleBlock.fontSize + (subCount >= 3 ? 4 : 5);
-  const rule1Y =
+  const totalHeroSubLines = subhCount + subCount;
+
+  const titleStartY =
+    totalHeroSubLines >= 4 ? 98 : totalHeroSubLines === 3 ? 104 : totalHeroSubLines === 2 ? 112 : 122;
+
+  const subheadingStartY = titleStartY + Math.max(20, Math.round(titleBlock.fontSize * 0.56) + 5);
+  const subheadingLineGap = subheadingBlock.fontSize + 3;
+  const afterSubheadingY =
+    subhCount > 0
+      ? subheadingStartY + (subhCount - 1) * subheadingLineGap
+      : titleStartY + Math.round(titleBlock.fontSize * 0.25);
+
+  const subtitleStartY = afterSubheadingY + (subhCount > 0 ? 21 : 22);
+  const subtitleLineGap = subtitleBlock.fontSize + (totalHeroSubLines >= 3 ? 3.5 : 4.5);
+
+  const lastHeroBaselineY =
     subCount > 0
-      ? Math.max(198, subtitleStartY + (subCount - 1) * subtitleLineGap + 18)
-      : 198;
+      ? subtitleStartY + (subCount - 1) * subtitleLineGap
+      : subhCount > 0
+        ? afterSubheadingY
+        : titleStartY;
+
+  const rule1Y = Math.max(198, lastHeroBaselineY + 16);
 
   // -------------------------------------------------------------------------
-  // 2. LOGISTICS ZONE (rule1Y .. rule2Y): Smaller Date/Time & Venue with address wrap
+  // 2. LOGISTICS ZONE (rule1Y .. rule2Y): Smaller Date/Time & multi-line Venue
   // -------------------------------------------------------------------------
   const venueMaxW = 275; // x = 309 .. 584
   const dateMaxW = 260;  // x = 33 .. 293
 
+  const explicitVenueLines = /[\r\n]/.test(venueName)
+    ? venueName
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean).length
+    : 1;
+
   const venueNameBlock = fitWrappedBlock({
     text: venueName,
     maxWidth: venueMaxW,
-    maxLines: 2,
-    sizes: [17, 15.2, 14, 13],
+    maxLines: Math.min(3, Math.max(2, explicitVenueLines)),
+    sizes: explicitVenueLines >= 3 ? [15, 13.8, 12.8, 12] : [17, 15.2, 14, 13],
     fontType: "dm-sans-bold",
     letterSpacingRatio: -0.024,
   });
@@ -512,7 +535,7 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
           ${wavesMarkup}
         </g>
 
-        <!-- Event Title & Subtitle (single-line event name + multi-line subtitle) -->
+        <!-- Event Title & Sub-Heading (lighter) & Multi-line Subtitle -->
         ${renderLines(titleBlock.lines, {
           x: 32,
           startY: titleStartY,
@@ -522,6 +545,19 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
           letterSpacing: titleBlock.letterSpacing,
           fill: "#0E2037",
         })}
+        ${
+          subheadingBlock.lines.length > 0
+            ? renderLines(subheadingBlock.lines, {
+                x: 33,
+                startY: subheadingStartY,
+                lineGap: subheadingLineGap,
+                fontSize: subheadingBlock.fontSize,
+                fontType: "dm-sans-regular",
+                letterSpacing: subheadingBlock.letterSpacing,
+                fill: "#465771",
+              })
+            : ""
+        }
         ${renderLines(subtitleBlock.lines, {
           x: 33,
           startY: subtitleStartY,

@@ -249,6 +249,7 @@ export async function PATCH(request: Request) {
             convenienceFee: 0,
             taxAmount: 0,
             paidAmount: 0,
+            ticketDesign: evInfo?.ticket_design_json || null,
           });
           await getEmailProvider().sendPassEmail({
             toEmail: currentBooking.email,
@@ -430,6 +431,7 @@ export async function PATCH(request: Request) {
         taxBreakdown: Array.isArray(currentBooking.tax_breakdown_json) ? currentBooking.tax_breakdown_json : [],
         paidAmount: Number(currentBooking.amount ?? 0),
         txnId: firstPayment?.provider_payment_id || `AWS-${existingPass.pass_code}`,
+        ticketDesign: evInfo?.ticket_design_json || null,
       });
 
       const emailProvider = getEmailProvider();
@@ -675,6 +677,7 @@ export async function PATCH(request: Request) {
             paidAmount: Number(targetAmount ?? 0),
             paymentStatus: "Completed",
             txnId: payRec?.provider_payment_id || paymentReference || `AWS-${activePass.pass_code}`,
+            ticketDesign: evInfo?.ticket_design_json || null,
           });
 
           const emailProvider = getEmailProvider();
@@ -1013,6 +1016,7 @@ export async function POST(request: Request) {
               paidAmount: Number(targetAmount || 0),
               paymentStatus: "Completed",
               txnId: paymentReference?.trim() || `ADMIN-${activePass.pass_code}`,
+              ticketDesign: evInfo?.ticket_design_json || null,
             });
 
             const emailProvider = getEmailProvider();

@@ -265,6 +265,7 @@ export async function POST(request: Request) {
           paidAmount: Number(booking.amount ?? 0),
           paymentStatus: "Completed",
           txnId: paymentId,
+          ticketDesign: targetEvent?.ticket_design_json || null,
         });
 
         const emailProvider = getEmailProvider();

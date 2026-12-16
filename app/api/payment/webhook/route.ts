@@ -163,6 +163,7 @@ export async function POST(request: Request) {
                 paidAmount: Number(booking.amount ?? 0),
                 paymentStatus: "Completed",
                 txnId: webhookResult.paymentId || `AWS-${newPass.pass_code}`,
+                ticketDesign: targetEvent?.ticket_design_json || null,
               });
 
               const baseAppUrl = (

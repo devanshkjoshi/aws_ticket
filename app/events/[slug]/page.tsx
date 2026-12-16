@@ -104,7 +104,12 @@ export default async function SingleEventPage({
             <h2 className="text-2xl sm:text-4xl font-black font-display text-white leading-tight">
               {event.title}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-2xl leading-relaxed">
+            {event.eventSubheading && (
+              <p className="text-sm sm:text-base font-normal text-slate-300/90 mt-1 whitespace-pre-line">
+                {event.eventSubheading}
+              </p>
+            )}
+            <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-2xl leading-relaxed whitespace-pre-line">
               {event.description || event.subtitle}
             </p>
           </div>
@@ -166,9 +171,14 @@ export default async function SingleEventPage({
             </div>
             <div className="flex-1">
               <span className="text-[11px] text-content-muted uppercase font-semibold">Venue</span>
-              <p className="text-sm font-bold text-content-primary">
-                {event.venueName}, {event.venueLocation}
+              <p className="text-sm font-bold text-content-primary whitespace-pre-line">
+                {event.venueName}
               </p>
+              {event.venueLocation && (
+                <p className="text-xs text-content-secondary mt-0.5 whitespace-pre-line">
+                  {event.venueLocation}
+                </p>
+              )}
               {event.venueMapUrl && (
                 <a
                   href={event.venueMapUrl}

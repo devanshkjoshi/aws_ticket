@@ -189,10 +189,10 @@ export const MultiEventCatalog: React.FC<MultiEventCatalogProps> = ({ events }) 
                         <Clock className="w-3.5 h-3.5 text-accent-secondary shrink-0" />
                         <span className="truncate font-medium">{ev.eventTime}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 col-span-2">
-                        <MapPin className="w-3.5 h-3.5 text-content-muted shrink-0" />
-                        <span className="truncate">
-                          {ev.venueName}, {ev.venueLocation}
+                      <div className="flex items-start gap-1.5 col-span-2">
+                        <MapPin className="w-3.5 h-3.5 text-content-muted shrink-0 mt-0.5" />
+                        <span className="whitespace-pre-line">
+                          {ev.venueName}{ev.venueLocation ? `, ${ev.venueLocation}` : ""}
                         </span>
                       </div>
                     </div>

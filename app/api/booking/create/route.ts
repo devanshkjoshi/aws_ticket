@@ -559,6 +559,7 @@ export async function POST(request: Request) {
             paidAmount: pricing.totalAmount,
             paymentStatus: "Completed",
             txnId: pricing.couponCode ? `COUPON-${pricing.couponCode}` : `FREE-${newPass.pass_code}`,
+            ticketDesign: targetEvent?.ticket_design_json || null,
           });
 
           const emailProvider = getEmailProvider();

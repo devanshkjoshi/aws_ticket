@@ -138,6 +138,7 @@ export async function POST(request: NextRequest) {
 
     const {
       title,
+      eventSubheading,
       slug,
       subtitle,
       category,
@@ -219,6 +220,9 @@ export async function POST(request: NextRequest) {
           Array.isArray(foodOptions) && foodOptions.length > 0 ? foodOptions : ["Regular", "Jain"],
         collect_gender: formConfig?.standardFields?.gender?.enabled !== undefined ? Boolean(formConfig.standardFields.gender.enabled) : collectGender !== false,
         custom_fields_json: formConfig && typeof formConfig === "object" ? formConfig : Array.isArray(customFields) ? customFields : [],
+        ticket_design_json: eventSubheading
+          ? { eventSubheading: String(eventSubheading).trim() }
+          : {},
         extra_info: (extraInfo || "").trim(),
         contact_email: (contactEmail || "aws.sbg.ljiet@gmail.com").trim(),
         contact_phone: (contactPhone || "").trim(),
@@ -366,6 +370,8 @@ export async function PATCH(request: NextRequest) {
     const {
       id,
       title,
+      eventSubheading,
+      slug,
       subtitle,
       category,
       description,
@@ -454,6 +460,21 @@ export async function PATCH(request: NextRequest) {
     if (contactEmail !== undefined) updatePayload.contact_email = String(contactEmail).trim();
     if (contactPhone !== undefined) updatePayload.contact_phone = String(contactPhone).trim();
     if (contactInstagram !== undefined) updatePayload.contact_instagram = String(contactInstagram).trim();
+    if (eventSubheading !== undefined) {
+      const { data: existingEv } = await supabase
+        .from("events")
+        .select("ticket_design_json")
+        .eq("id", id)
+        .maybeSingle();
+      const prevDesign =
+        existingEv?.ticket_design_json && typeof existingEv.ticket_design_json === "object"
+          ? existingEv.ticket_design_json
+          : {};
+      updatePayload.ticket_design_json = {
+        ...prevDesign,
+        eventSubheading: String(eventSubheading).trim(),
+      };
+    }
     if (convenienceFee !== undefined) updatePayload.convenience_fee = Math.max(0, Number(convenienceFee));
     if (taxRatePercent !== undefined) updatePayload.tax_rate_percent = Math.max(0, Number(taxRatePercent));
     if (taxLabel !== undefined) updatePayload.tax_label = String(taxLabel || "GST").trim();

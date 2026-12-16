@@ -226,7 +226,16 @@ export interface AwsEventItem {
   id: string;
   slug: string;
   title: string;
+  eventSubheading?: string;
   subtitle: string;
+  ticketDesign?: {
+    eventSubheading?: string;
+    accentColor?: string;
+    secondaryColor?: string;
+    organizerBranding?: string;
+    bannerSubtitle?: string;
+    footerNote?: string;
+  } | null;
   category: string;
   description: string;
   tagline: string;
@@ -569,7 +578,9 @@ function mapDbEventToItem(
     id: ev.id,
     slug: ev.slug,
     title: ev.title,
+    eventSubheading: ev.ticket_design_json?.eventSubheading || "",
     subtitle: ev.subtitle || "",
+    ticketDesign: ev.ticket_design_json || null,
     category: ev.category || "AWS Event",
     description: ev.description || "",
     tagline: ev.tagline || DESIGN_TOKENS.event.tagline,
