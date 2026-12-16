@@ -268,8 +268,8 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
       ? 1
       : 0;
 
-  // Always fit event name onto 1 clean line with balanced max size (48px)
-  const rawTitleFs = fitTextFontSize(mainTitle, titleMaxW, 48, "dm-sans-bold", -1.4, 20);
+  // Always fit event name onto 1 clean line with balanced max size (35px)
+  const rawTitleFs = fitTextFontSize(mainTitle, titleMaxW, 35, "dm-sans-bold", -1.05, 20);
   const titleLetterSpacing = Number((-0.03 * rawTitleFs).toFixed(2));
   const finalTitleFs = fitTextFontSize(
     mainTitle,
@@ -319,14 +319,15 @@ export async function generateCodedPassSvg(data: CodedPassData): Promise<string>
   const titleStartY =
     totalHeroSubLines >= 4 ? 98 : totalHeroSubLines === 3 ? 104 : totalHeroSubLines === 2 ? 112 : 122;
 
-  const subheadingStartY = titleStartY + Math.max(20, Math.round(titleBlock.fontSize * 0.56) + 5);
+  const subheadingStartY =
+    titleStartY + Math.round(subheadingBlock.fontSize * 0.72) + Math.max(8, Math.round(titleBlock.fontSize * 0.16));
   const subheadingLineGap = subheadingBlock.fontSize + 3;
   const afterSubheadingY =
     subhCount > 0
       ? subheadingStartY + (subhCount - 1) * subheadingLineGap
       : titleStartY + Math.round(titleBlock.fontSize * 0.25);
 
-  const subtitleStartY = afterSubheadingY + (subhCount > 0 ? 21 : 22);
+  const subtitleStartY = afterSubheadingY + (subhCount > 0 ? (totalHeroSubLines >= 4 ? 27 : 30) : 22);
   const subtitleLineGap = subtitleBlock.fontSize + (totalHeroSubLines >= 3 ? 3.5 : 4.5);
 
   const lastHeroBaselineY =
