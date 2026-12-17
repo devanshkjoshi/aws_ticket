@@ -229,10 +229,16 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Invalid counter type." }, { status: 400 });
       }
 
-      const { data: updatedPass, error: updErr } = await supabase
+      let toggleQuery = supabase
         .from("passes")
         .update(updatePayload)
-        .eq("id", passId)
+        .eq("id", passId);
+
+      if (eventId && eventId !== "ALL") {
+        toggleQuery = toggleQuery.eq("event_id", eventId);
+      }
+
+      const { data: updatedPass, error: updErr } = await toggleQuery
         .select("id, event_id, qr_token, entry_status, swag_claimed, lunch_claimed")
         .single();
 
@@ -476,18 +482,57 @@ export async function POST(request: Request) {
         });
       }
 
-      const { data: updatedRow, error: updErr } = await supabase
+      let atomicComboUpdate = supabase
         .from("passes")
         .update(updatePayload)
-        .eq("id", pass.id)
-        .select("id, entry_status, swag_claimed, lunch_claimed, entered_at")
-        .single();
+        .eq("id", pass.id);
 
-      if (updErr || !updatedRow) {
+      if (wantEntry && !alreadyEntry) {
+        atomicComboUpdate = atomicComboUpdate.eq("entry_status", "NOT_ENTERED");
+      }
+      if (wantSwag && !alreadySwag) {
+        atomicComboUpdate = atomicComboUpdate.neq("swag_claimed", true);
+      }
+      if (wantLunch && !alreadyLunch) {
+        atomicComboUpdate = atomicComboUpdate.neq("lunch_claimed", true);
+      }
+
+      const { data: updatedRow, error: updErr } = await atomicComboUpdate
+        .select("id, entry_status, swag_claimed, lunch_claimed, entered_at")
+        .maybeSingle();
+
+      if (updErr) {
         return NextResponse.json({
           status: "INVALID",
           scan_mode: "COMBO",
-          message: updErr?.message || "Failed to update entry & counters.",
+          message: updErr.message || "Failed to update entry & counters.",
+        });
+      }
+
+      if (!updatedRow) {
+        const { data: latestPass } = await supabase
+          .from("passes")
+          .select("id, entry_status, swag_claimed, lunch_claimed, entered_at, swag_claimed_at, lunch_claimed_at")
+          .eq("id", pass.id)
+          .maybeSingle();
+
+        return NextResponse.json({
+          status: "ALREADY_USED",
+          scan_mode: "COMBO",
+          pass_id: pass.id,
+          counter_detail: counterDetail,
+          swag_detail: swagDetail,
+          food_detail: foodDetail,
+          marked_now: [],
+          entry_claimed: latestPass ? latestPass.entry_status === "ENTERED" : alreadyEntry,
+          swag_claimed: latestPass ? Boolean(latestPass.swag_claimed) : alreadySwag,
+          lunch_claimed: latestPass ? Boolean(latestPass.lunch_claimed) : alreadyLunch,
+          message: "Pass was already updated by another scanner. Check current status below.",
+          attendee_name: pass.attendee_name,
+          enrollment_id: pass.enrollment_id,
+          pass_code: pass.pass_code,
+          pass_type: pass.pass_type_name,
+          entered_at: latestPass?.entered_at || pass.entered_at || nowIso,
         });
       }
 
@@ -601,7 +646,7 @@ export async function POST(request: Request) {
           updated_at: nowIso,
         })
         .eq("id", pass.id)
-        .eq(claimCol, false)
+        .neq(claimCol, true)
         .select("id")
         .maybeSingle();
 

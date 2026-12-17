@@ -21,7 +21,8 @@ import { createLocalDbClient } from "../lib/local-db/client";
 import { extractRegistrationFields } from "../lib/services/registration-ingest";
 import { suggestColumnMapping, generateCsvTemplateString } from "../lib/services/csv-import";
 import { parseExcelBufferToCsv, generateExcelTemplateBuffer } from "../lib/services/excel-parser";
-import { signAdminSession, getAdminSession, validateCredentials } from "../lib/admin/auth";
+import { signAdminSession, getAdminSession, validateCredentials, ADMIN_COOKIE_NAME } from "../lib/admin/auth";
+import { POST as verifyEntryRoute } from "../app/api/pass/verify-entry/route";
 import { encryptSecret, decryptSecret } from "../lib/security/crypto";
 import { sanitizePostgrestValue } from "../lib/security/postgrest";
 import { generateQrToken } from "../lib/qr/generate-qr";
@@ -412,6 +413,111 @@ describe("Admin RBAC Session & Non-Guessable Ticket PDF Generation", () => {
       });
       assert.equal(secondScan.data.status, "ALREADY_USED");
     } finally {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    }
+  });
+
+  it("handles COMBO QR scans atomically and scopes toggle_counter by eventId", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tmpFile = path.join(os.tmpdir(), `aws-sbg-combo-test-${Date.now()}.json`);
+
+    const prevLocalDemo = process.env.LOCAL_DEMO_DB;
+    const prevLocalPath = process.env.LOCAL_DB_PATH;
+    const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    process.env.LOCAL_DEMO_DB = "true";
+    process.env.LOCAL_DB_PATH = tmpFile;
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    try {
+      const db = createLocalDbClient(tmpFile);
+      const { data: bookings } = await db
+        .from("bookings")
+        .select("*")
+        .limit(1);
+      const booking = bookings[0];
+      const qrToken = generateQrToken();
+      const { data: pass } = await db
+        .from("passes")
+        .insert({
+          booking_id: booking.id,
+          event_id: booking.event_id,
+          event_title: "CloudCraft",
+          pass_code: "AWS26-COMBO1",
+          qr_token: qrToken,
+          attendee_name: booking.full_name,
+          enrollment_id: booking.enrollment_id,
+          pass_type_name: "Workshop Pass",
+          status: "ACTIVE",
+          entry_status: "NOT_ENTERED",
+        })
+        .select("*")
+        .single();
+
+      const scannerToken = await signAdminSession("gate_team", "scanner", "00000000-0000-0000-0000-000000000002");
+      const headers = {
+        "Content-Type": "application/json",
+        cookie: `${ADMIN_COOKIE_NAME}=${encodeURIComponent(scannerToken)}`,
+      };
+
+      const res1 = await verifyEntryRoute(
+        new Request("http://localhost:3000/api/pass/verify-entry", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            qrToken,
+            eventId: booking.event_id,
+            scanMode: "COMBO",
+            counters: { entry: true, swag: true, lunch: true },
+          }),
+        })
+      );
+      const body1 = await res1.json();
+      assert.equal(body1.status, "SUCCESS");
+      assert.equal(body1.entry_claimed, true);
+      assert.equal(body1.swag_claimed, true);
+      assert.equal(body1.lunch_claimed, true);
+
+      const res2 = await verifyEntryRoute(
+        new Request("http://localhost:3000/api/pass/verify-entry", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            qrToken,
+            eventId: booking.event_id,
+            scanMode: "COMBO",
+            counters: { entry: true, swag: true, lunch: true },
+          }),
+        })
+      );
+      const body2 = await res2.json();
+      assert.equal(body2.status, "ALREADY_USED");
+
+      const wrongEventToggle = await verifyEntryRoute(
+        new Request("http://localhost:3000/api/pass/verify-entry", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            action: "toggle_counter",
+            passId: pass.id,
+            eventId: "wrong-event-id",
+            counter: "lunch",
+            value: false,
+          }),
+        })
+      );
+      assert.equal(wrongEventToggle.status, 400);
+    } finally {
+      if (prevLocalDemo === undefined) delete process.env.LOCAL_DEMO_DB;
+      else process.env.LOCAL_DEMO_DB = prevLocalDemo;
+      if (prevLocalPath === undefined) delete process.env.LOCAL_DB_PATH;
+      else process.env.LOCAL_DB_PATH = prevLocalPath;
+      if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+      if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
       if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     }
   });

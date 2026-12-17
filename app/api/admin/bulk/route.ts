@@ -5,6 +5,9 @@ import { createBulkBatch, executeBulkBatch, type BulkBatchType } from "@/lib/ser
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const SAFE_BULK_BATCH_LIMIT = 100;
 
 function resolveBaseUrl(request: Request): string {
   const origin = request.headers.get("origin");
@@ -92,8 +95,12 @@ export async function POST(request: Request) {
         q = q.eq("payment_status", "VERIFIED").eq("email_status", "FAILED");
       }
 
-      const { data: rows } = await q.limit(500);
+      const { data: rows } = await q.limit(SAFE_BULK_BATCH_LIMIT);
       targetIds = (rows || []).map((r) => r.id);
+    }
+
+    if (targetIds.length > SAFE_BULK_BATCH_LIMIT) {
+      targetIds = targetIds.slice(0, SAFE_BULK_BATCH_LIMIT);
     }
 
     if (targetIds.length === 0) {
@@ -161,7 +168,10 @@ export async function POST(request: Request) {
         success: true,
         batchId,
         totalSelected: targetIds.length,
-        message: `Started background job for ${targetIds.length} registration(s).`,
+        message:
+          targetIds.length >= SAFE_BULK_BATCH_LIMIT
+            ? `Started background job for ${targetIds.length} registration(s) (safe batch cap). Run again if more remain.`
+            : `Started background job for ${targetIds.length} registration(s).`,
       },
       { status: 202, headers: NO_STORE_HEADERS }
     );
