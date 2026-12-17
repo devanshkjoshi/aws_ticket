@@ -81,7 +81,7 @@ async function processImageToBase64(file: File): Promise<{
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
   // Encode compactly (WebP or JPEG for photos, keeping size well under 300 KB)
-  let outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+  const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
   let dataUrl =
     outputType === "image/png"
       ? canvas.toDataURL("image/png")

@@ -22,12 +22,17 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Stable refs to prevent tearing down the camera stream on state or prop updates
+  // Stable refs synced via effect to avoid mutating refs during render
   const onScanSuccessRef = useRef(onScanSuccess);
-  onScanSuccessRef.current = onScanSuccess;
-
   const isProcessingRef = useRef(isProcessing);
-  isProcessingRef.current = isProcessing;
+
+  useEffect(() => {
+    onScanSuccessRef.current = onScanSuccess;
+  }, [onScanSuccess]);
+
+  useEffect(() => {
+    isProcessingRef.current = isProcessing;
+  }, [isProcessing]);
 
   const isLockedRef = useRef(false);
   const lastScannedRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
