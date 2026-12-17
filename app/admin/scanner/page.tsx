@@ -203,6 +203,7 @@ export default function AdminScannerPage() {
           body: JSON.stringify({
             action: "toggle_counter",
             passId,
+            eventId: activeEventId,
             counter,
             value: nextValue,
           }),
@@ -227,8 +228,17 @@ export default function AdminScannerPage() {
         // ignore network hiccup
       }
     },
-    []
+    [activeEventId]
   );
+
+  const applyDeskPreset = (nextGoodies: boolean, nextFood: boolean) => {
+    setAutoGoodies(nextGoodies);
+    setAutoFood(nextFood);
+    try {
+      localStorage.setItem("aws_scanner_auto_goodies", String(nextGoodies));
+      localStorage.setItem("aws_scanner_auto_food", String(nextFood));
+    } catch {}
+  };
 
   const handleScanNext = useCallback(() => {
     isVerifyingRef.current = false;
@@ -338,8 +348,33 @@ export default function AdminScannerPage() {
           </select>
         </div>
 
-        {/* Clean Scan Automation Rules Bar (Entry Always Auto; Goodies & Food Manual or Auto) */}
+        {/* Clean Scan Automation Rules Bar (1-Tap Desk Presets + Toggles) */}
         <div className="mb-3 space-y-2">
+          <div className="grid grid-cols-4 gap-1.5">
+            {[
+              { label: "Entry Only", goodies: false, food: false },
+              { label: "+ Goodies", goodies: true, food: false },
+              { label: "+ Food", goodies: false, food: true },
+              { label: "All-in-One", goodies: true, food: true },
+            ].map((preset) => {
+              const active = autoGoodies === preset.goodies && autoFood === preset.food;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => applyDeskPreset(preset.goodies, preset.food)}
+                  className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-colors ${
+                    active
+                      ? "bg-accent-primary border-accent-primary text-[#16191F]"
+                      : "bg-white border-border-default text-content-secondary hover:border-accent-primary"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="bg-white border border-border-default rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-bold text-emerald-700 inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />

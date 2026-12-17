@@ -35,6 +35,8 @@ interface DashboardStats {
   totalPassesIssued?: number;
   scannedPasses?: number;
   notScannedPasses?: number;
+  swagClaimed?: number;
+  lunchClaimed?: number;
 }
 
 export default function AdminDashboardPage() {
@@ -238,13 +240,19 @@ export default function AdminDashboardPage() {
           </div>
           <div className="flex flex-wrap items-baseline gap-4">
             <span className="text-lg sm:text-xl font-black font-display text-emerald-700">
-              {stats?.scannedPasses ?? 0} Scanned
+              {stats?.scannedPasses ?? 0} Entered
             </span>
             <span className="text-sm font-bold text-content-secondary">
-              {stats?.notScannedPasses ?? 0} Not Scanned Yet
+              {stats?.notScannedPasses ?? 0} Remaining
+            </span>
+            <span className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
+              {stats?.swagClaimed ?? 0} Goodies
+            </span>
+            <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+              {stats?.lunchClaimed ?? 0} Food
             </span>
             <span className="text-xs text-content-muted">
-              ({stats?.totalPassesIssued ?? 0} total issued passes)
+              ({stats?.totalPassesIssued ?? 0} total issued)
             </span>
           </div>
           <div className="w-full max-w-md h-2 bg-bg-elevated rounded-full overflow-hidden">

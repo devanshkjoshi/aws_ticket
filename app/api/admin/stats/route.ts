@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 
     let passesCountQuery = supabase
       .from("passes")
-      .select("id, entry_status, event_id, status")
+      .select("id, entry_status, swag_claimed, lunch_claimed, event_id, status")
       .in("status", ["ACTIVE", "USED"]);
 
     if (eventId && eventId !== "ALL") {
@@ -196,6 +196,8 @@ export async function GET(request: Request) {
     const issuedPasses = passStatuses || [];
     const scannedPasses = issuedPasses.filter((p: any) => p.entry_status === "ENTERED").length;
     const notScannedPasses = Math.max(0, issuedPasses.length - scannedPasses);
+    const swagClaimed = issuedPasses.filter((p: any) => Boolean(p.swag_claimed)).length;
+    const lunchClaimed = issuedPasses.filter((p: any) => Boolean(p.lunch_claimed)).length;
 
     return NextResponse.json(
       {
@@ -215,6 +217,8 @@ export async function GET(request: Request) {
           totalPassesIssued: issuedPasses.length,
           scannedPasses,
           notScannedPasses,
+          swagClaimed,
+          lunchClaimed,
         },
         eventBreakdown: Array.from(eventMap.values()).filter((e) => !eventId || eventId === "ALL" || e.eventId === eventId),
         dailySeries,

@@ -55,6 +55,7 @@ export function RegistrationsWorkspace({
   const [source, setSource] = useState("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [page, setPage] = useState(1);
 
   const [rows, setRows] = useState<any[]>([]);
@@ -90,6 +91,16 @@ export function RegistrationsWorkspace({
     upiTransactionId: "",
     verifyAndSendNow: true,
   });
+
+  useEffect(() => {
+    try {
+      const qsSource = new URLSearchParams(window.location.search).get("source");
+      if (qsSource) {
+        setSource(qsSource);
+        setShowMoreFilters(true);
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     fetch("/api/admin/events", { cache: "no-store" })
@@ -445,61 +456,78 @@ export function RegistrationsWorkspace({
             </select>
           )}
 
-          <select
-            value={emailStatus}
-            onChange={(e) => {
-              setPage(1);
-              setEmailStatus(e.target.value);
-            }}
-            className="px-3 py-2 rounded-input bg-white border border-border-default text-xs font-semibold"
+          <button
+            type="button"
+            onClick={() => setShowMoreFilters((v) => !v)}
+            className={`px-3 py-2 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 ${
+              showMoreFilters || emailStatus !== "ALL" || source !== "ALL" || dateFrom || dateTo
+                ? "bg-amber-50 border-amber-300 text-amber-900"
+                : "bg-white border-border-default text-content-secondary hover:border-accent-primary"
+            }`}
           >
-            <option value="ALL">All Email Status</option>
-            <option value="NOT_SENT">Not Sent</option>
-            <option value="SENT">Sent</option>
-            <option value="DELIVERED">Delivered</option>
-            <option value="FAILED">Failed</option>
-          </select>
-
-          <select
-            value={source}
-            onChange={(e) => {
-              setPage(1);
-              setSource(e.target.value);
-            }}
-            className="px-3 py-2 rounded-input bg-white border border-border-default text-xs font-semibold"
-          >
-            <option value="ALL">All Sources</option>
-            <option value="GOOGLE_FORM">Google Form</option>
-            <option value="CSV_IMPORT">CSV Import</option>
-            <option value="DIRECT">Web Portal</option>
-            <option value="ADMIN_MANUAL">Admin Entry</option>
-          </select>
-
-          <div className="flex items-center gap-1.5 text-xs">
-            <Filter className="w-3.5 h-3.5 text-content-muted" />
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setPage(1);
-                setDateFrom(e.target.value);
-              }}
-              className="px-2 py-1.5 rounded-input border border-border-default text-xs"
-              title="From date"
-            />
-            <span className="text-content-muted">–</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setPage(1);
-                setDateTo(e.target.value);
-              }}
-              className="px-2 py-1.5 rounded-input border border-border-default text-xs"
-              title="To date"
-            />
-          </div>
+            <Filter className="w-3.5 h-3.5" />
+            <span>{showMoreFilters ? "Hide Filters" : "More Filters"}</span>
+          </button>
         </div>
+
+        {showMoreFilters && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-border-subtle">
+            <select
+              value={emailStatus}
+              onChange={(e) => {
+                setPage(1);
+                setEmailStatus(e.target.value);
+              }}
+              className="px-3 py-2 rounded-input bg-white border border-border-default text-xs font-semibold"
+            >
+              <option value="ALL">All Email Status</option>
+              <option value="NOT_SENT">Not Sent</option>
+              <option value="SENT">Sent</option>
+              <option value="DELIVERED">Delivered</option>
+              <option value="FAILED">Failed</option>
+            </select>
+
+            <select
+              value={source}
+              onChange={(e) => {
+                setPage(1);
+                setSource(e.target.value);
+              }}
+              className="px-3 py-2 rounded-input bg-white border border-border-default text-xs font-semibold"
+            >
+              <option value="ALL">All Sources</option>
+              <option value="GOOGLE_FORM">Google Form</option>
+              <option value="CSV_IMPORT">CSV Import</option>
+              <option value="DIRECT">Web Portal</option>
+              <option value="ADMIN_MANUAL">Admin Entry</option>
+            </select>
+
+            <div className="flex items-center gap-1.5 text-xs">
+              <Filter className="w-3.5 h-3.5 text-content-muted" />
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setPage(1);
+                  setDateFrom(e.target.value);
+                }}
+                className="px-2 py-1.5 rounded-input border border-border-default text-xs"
+                title="From date"
+              />
+              <span className="text-content-muted">–</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setPage(1);
+                  setDateTo(e.target.value);
+                }}
+                className="px-2 py-1.5 rounded-input border border-border-default text-xs"
+                title="To date"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Bulk Action Toolbar */}
         {(allowBulkVerify || allowBulkSendTickets) && (

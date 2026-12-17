@@ -663,7 +663,7 @@ export default function ExcelCsvImportPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/admin/pending-verification"
+              href="/admin/pending-verification?source=CSV_IMPORT"
               className="px-5 py-2.5 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-2"
             >
               <MailCheck className="w-4 h-4" />
