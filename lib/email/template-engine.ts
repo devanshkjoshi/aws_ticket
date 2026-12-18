@@ -557,3 +557,147 @@ export function renderEmailTemplate(params: {
 
   return { subject: renderedSubject, text: renderedText, html };
 }
+
+function sanitizeActionHttpUrl(rawUrl?: string): string {
+  const clean = String(rawUrl || "").trim();
+  return /^https?:\/\//i.test(clean) ? clean : "";
+}
+
+/**
+ * Renders an Attendance-Based Post-Event Mailer email (Certificates & Feedback)
+ * with properly placed Feedback Form button/link and optional Certificate link/attachment note
+ * across both Designed Card Mail and Normal Text Mail modes.
+ */
+export function renderPostEventEmail(params: {
+  subject: string;
+  bodyText: string;
+  variables: EmailTemplateVariables;
+  feedbackUrl?: string;
+  certificateUrl?: string;
+  hasPdfAttachment?: boolean;
+  badgeText?: string;
+  badgeStyle?: "success" | "info" | "warning" | "danger";
+  theme?: Partial<EmailThemeConfig> | null;
+  mailStyleOverride?: EmailTemplateMailMode;
+  baseAppUrl?: string;
+}): { subject: string; text: string; html: string } {
+  const {
+    subject,
+    bodyText,
+    variables,
+    feedbackUrl,
+    certificateUrl,
+    hasPdfAttachment = false,
+    badgeText,
+    badgeStyle = "info",
+    theme,
+    mailStyleOverride = "inherit",
+    baseAppUrl,
+  } = params;
+
+  const cleanFeedback = sanitizeActionHttpUrl(feedbackUrl || variables.feedback_url);
+  const cleanCert = sanitizeActionHttpUrl(certificateUrl || variables.certificate_url);
+  const resolvedMode: EmailStyleMode =
+    mailStyleOverride && mailStyleOverride !== "inherit"
+      ? mailStyleOverride
+      : mergeEmailTheme(theme).mailStyle;
+
+  const t = mergeEmailTheme({
+    ...theme,
+    mailStyle: resolvedMode,
+    showTicketBox: false,
+    showCtaButton: false,
+  });
+  const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
+  const ctaBg = sanitizeCssColor(t.ctaBgColor, "#FF9900");
+  const ctaClr = sanitizeCssColor(t.ctaTextColor, "#0F172A");
+
+  const renderedSubject = interpolateString(subject, variables, false).trim();
+  const baseText = interpolateString(bodyText, variables, false).trim();
+
+  // Convert body paragraphs with inline linkified feedback/certificate URLs if present
+  const paragraphsHtml = baseText
+    .split(/\n{2,}/)
+    .filter(Boolean)
+    .map((block) => {
+      const escapedLines = block
+        .split("\n")
+        .map((line) => escapeHtml(line))
+        .join("<br />");
+      return `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:0 0 14px 0;">${escapedLines}</p>`;
+    })
+    .join("\n");
+
+  const extraBlocks: string[] = [];
+  const textExtras: string[] = [];
+
+  if (resolvedMode === "normal") {
+    if (cleanFeedback && !baseText.includes(cleanFeedback)) {
+      extraBlocks.push(
+        `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:14px 0 0 0;"><strong>Feedback Form:</strong> <a href="${escapeHtml(cleanFeedback)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanFeedback)}</a></p>`
+      );
+    }
+    if (cleanCert && !baseText.includes(cleanCert)) {
+      extraBlocks.push(
+        `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:8px 0 0 0;"><strong>Participation Certificate:</strong> <a href="${escapeHtml(cleanCert)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanCert)}</a></p>`
+      );
+    }
+    if (hasPdfAttachment) {
+      extraBlocks.push(
+        `<p style="font-size:13px;line-height:1.5;color:#475569;margin:12px 0 0 0;"><em>Note: Your personalized PDF Certificate is attached to this email.</em></p>`
+      );
+    }
+  } else {
+    if (cleanFeedback) {
+      extraBlocks.push(`
+    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;margin:18px 0 12px 0;text-align:center;">
+      <div style="font-size:12px;font-weight:700;color:#0F172A;margin-bottom:10px;">
+        Share Your Event Feedback
+      </div>
+      <a href="${escapeHtml(cleanFeedback)}" style="display:inline-block;background:${ctaBg};color:${ctaClr};text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
+        Submit Quick Feedback &rarr;
+      </a>
+      <div style="font-size:11px;color:#64748B;margin-top:8px;word-break:break-all;">
+        Direct link: <a href="${escapeHtml(cleanFeedback)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanFeedback)}</a>
+      </div>
+    </div>`);
+    }
+    if (cleanCert) {
+      extraBlocks.push(`
+    <div style="text-align:center;margin:14px 0 8px 0;">
+      <a href="${escapeHtml(cleanCert)}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
+        Access Participation Certificate &rarr;
+      </a>
+    </div>`);
+    }
+    if (hasPdfAttachment) {
+      extraBlocks.push(`
+    <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:10px 14px;margin:14px 0 4px 0;font-size:12px;color:#065F46;text-align:center;font-weight:600;">
+      Your personalized PDF Certificate is attached to this email.
+    </div>`);
+    }
+  }
+
+  if (cleanFeedback && !baseText.includes(cleanFeedback)) {
+    textExtras.push(`Feedback Form: ${cleanFeedback}`);
+  }
+  if (cleanCert && !baseText.includes(cleanCert)) {
+    textExtras.push(`Participation Certificate: ${cleanCert}`);
+  }
+  if (hasPdfAttachment) {
+    textExtras.push("Note: Your personalized PDF Certificate is attached to this email.");
+  }
+
+  const finalText = textExtras.length > 0 ? `${baseText}\n\n${textExtras.join("\n")}` : baseText;
+  const html = wrapTransactionalEmailHtml({
+    title: renderedSubject,
+    heading: variables.event_name || "AWS Student Builder Group Event",
+    badgeText,
+    badgeStyle,
+    bodyHtml: `${paragraphsHtml}\n${extraBlocks.join("\n")}`,
+    theme: t,
+    baseAppUrl,
+  });
+
+  return { subject: renderedSubject, text: finalText, html };
+}

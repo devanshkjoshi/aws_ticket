@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { Bell, Send, Sparkles, Loader2, CheckCircle2, AlertCircle, Users, Award, MessageSquareHeart } from "lucide-react";
+import { Bell, Send, Sparkles, Loader2, CheckCircle2, AlertCircle, Users } from "lucide-react";
 import type { AwsEventItem } from "@/lib/event-config";
+import { PostEventMailerCard } from "./PostEventMailerCard";
 
 interface RemindersManagerProps {
   events: AwsEventItem[];
@@ -25,30 +25,9 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
   } | null>(null);
   const [loadingCounts, setLoadingCounts] = useState(false);
   const [sendingType, setSendingType] = useState<
-    "event_reminder" | "new_event_broadcast" | "post_event_mailer" | null
+    "event_reminder" | "new_event_broadcast" | null
   >(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  // Post-Event Mailer State (Certificates & Feedback)
-  const [postAudience, setPostAudience] = useState<"checked_in" | "all_verified">("checked_in");
-  const [postSubject, setPostSubject] = useState("Thank You for Attending {{event_name}} – Certificate & Feedback");
-  const [postBody, setPostBody] = useState(
-    [
-      "Hello {{attendee_name}},",
-      "",
-      "Thank you for joining {{event_name}} with AWS Student Builder Group – LJIET!",
-      "",
-      "We would love your quick 1-minute feedback and you can access your participation certificate below.",
-      "",
-      "Ticket Reference: {{ticket_id}}",
-      "",
-      "Regards,",
-      "AWS Student Builder Group – LJIET",
-    ].join("\n")
-  );
-  const [feedbackUrl, setFeedbackUrl] = useState("");
-  const [certificateUrl, setCertificateUrl] = useState("");
-  const [postMailStyle, setPostMailStyle] = useState<"inherit" | "designed" | "normal">("inherit");
 
   useEffect(() => {
     if (preselectedEventId) {
@@ -118,51 +97,6 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send broadcast.");
-      setFeedback({ type: "success", text: data.message });
-    } catch (err: any) {
-      setFeedback({ type: "error", text: err.message });
-    } finally {
-      setSendingType(null);
-    }
-  };
-
-  const handlePostEventBroadcast = async () => {
-    if (!selectedEventId) return;
-    const evTitle = events.find((e) => e.id === selectedEventId)?.title || "this event";
-    const targetCount =
-      postAudience === "checked_in"
-        ? counts?.checkedInHoldersCount ?? 0
-        : counts?.ticketHoldersCount ?? 0;
-
-    if (
-      !window.confirm(
-        `Send post-event Certificates / Feedback email for "${evTitle}" to ${targetCount} ${
-          postAudience === "checked_in" ? "checked-in attendee(s)" : "confirmed ticket holder(s)"
-        }?`
-      )
-    ) {
-      return;
-    }
-
-    try {
-      setSendingType("post_event_mailer");
-      setFeedback(null);
-      const res = await fetch("/api/admin/reminders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "post_event_mailer",
-          eventId: selectedEventId,
-          audience: postAudience,
-          subject: postSubject,
-          bodyText: postBody,
-          feedbackUrl: feedbackUrl.trim(),
-          certificateUrl: certificateUrl.trim(),
-          mailStyle: postMailStyle,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to send post-event emails.");
       setFeedback({ type: "success", text: data.message });
     } catch (err: any) {
       setFeedback({ type: "error", text: err.message });
@@ -306,203 +240,16 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
         </div>
       </div>
 
-      {/* Card 3: Attendance-Based Post-Event Mailer (Certificates & Feedback) */}
-      <div className="p-4 sm:p-5 rounded-card bg-emerald-50/50 border border-emerald-200 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200/80 pb-3">
-          <div>
-            <h3 className="text-xs sm:text-sm font-black text-content-primary flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-emerald-700" />
-              <span>Attendance-Based Post-Event Mailer (Certificates &amp; Feedback)</span>
-            </h3>
-            <p className="text-[11px] text-content-muted mt-0.5">
-              Target only scanned attendees who actually checked in at the gate, or all verified holders.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Link
-              href="/admin/certificates"
-              className="px-2.5 py-1 rounded-input bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 inline-flex items-center gap-1"
-            >
-              <Award className="w-3 h-3" />
-              Drag &amp; Drop Certificate PDF Studio &rarr;
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setPostSubject("Your Certificate of Participation – {{event_name}}");
-                setPostBody(
-                  [
-                    "Hello {{attendee_name}},",
-                    "",
-                    "Thank you for actively participating in {{event_name}}!",
-                    "",
-                    "You can access your participation certificate using the link below.",
-                    "",
-                    "Ticket ID: {{ticket_id}}",
-                    "",
-                    "Keep building,",
-                    "AWS Student Builder Group – LJIET",
-                  ].join("\n")
-                );
-              }}
-              className="px-2.5 py-1 rounded-input bg-white border border-emerald-200 text-[10px] font-bold text-emerald-800 hover:bg-emerald-50 inline-flex items-center gap-1"
-            >
-              <Award className="w-3 h-3" />
-              Certificate Preset
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPostSubject("We Value Your Feedback – {{event_name}}");
-                setPostBody(
-                  [
-                    "Hello {{attendee_name}},",
-                    "",
-                    "Thank you for attending {{event_name}}! We hope you enjoyed the sessions and hands-on labs.",
-                    "",
-                    "Please share your quick feedback so we can make our upcoming AWS events even better.",
-                    "",
-                    "Regards,",
-                    "AWS Student Builder Group – LJIET",
-                  ].join("\n")
-                );
-              }}
-              className="px-2.5 py-1 rounded-input bg-white border border-sky-200 text-[10px] font-bold text-accent-secondary hover:bg-sky-50 inline-flex items-center gap-1"
-            >
-              <MessageSquareHeart className="w-3 h-3" />
-              Feedback Preset
-            </button>
-          </div>
-        </div>
-
-        {/* Audience Toggle */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPostAudience("checked_in")}
-            className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-              postAudience === "checked_in"
-                ? "bg-emerald-600 border-emerald-600 text-white"
-                : "bg-white border-border-default text-content-secondary"
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>
-              Checked-In Attendees Only ({loadingCounts ? "..." : counts?.checkedInHoldersCount ?? 0})
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setPostAudience("all_verified")}
-            className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-              postAudience === "all_verified"
-                ? "bg-[#161E2D] border-[#161E2D] text-white"
-                : "bg-white border-border-default text-content-secondary"
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>
-              All Confirmed Holders ({loadingCounts ? "..." : counts?.ticketHoldersCount ?? 0})
-            </span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="text-[11px] font-bold text-content-secondary block mb-1">
-              Certificate Portal / Drive URL (Optional CTA Button)
-            </label>
-            <input
-              type="url"
-              value={certificateUrl}
-              onChange={(e) => setCertificateUrl(e.target.value)}
-              placeholder="https://drive.google.com/..."
-              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-bold text-content-secondary block mb-1">
-              Feedback Form URL (Optional)
-            </label>
-            <input
-              type="url"
-              value={feedbackUrl}
-              onChange={(e) => setFeedbackUrl(e.target.value)}
-              placeholder="https://forms.gle/..."
-              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-bold text-content-secondary block mb-1">
-              Email Format
-            </label>
-            <select
-              value={postMailStyle}
-              onChange={(e) => setPostMailStyle(e.target.value as any)}
-              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs font-semibold"
-            >
-              <option value="inherit">Use Global Mail Theme</option>
-              <option value="designed">Designed Card Mail</option>
-              <option value="normal">Normal Text Mail</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3">
-          <div>
-            <label className="text-[11px] font-bold text-content-secondary block mb-1">
-              Email Subject (supports {"{{event_name}}"}, {"{{attendee_name}}"})
-            </label>
-            <input
-              type="text"
-              value={postSubject}
-              onChange={(e) => setPostSubject(e.target.value)}
-              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs font-semibold"
-            />
-          </div>
-          <div>
-            <label className="text-[11px] font-bold text-content-secondary block mb-1">
-              Message Body (supports {"{{attendee_name}}"}, {"{{event_name}}"}, {"{{ticket_id}}"}, {"{{feedback_url}}"}, {"{{certificate_url}}"})
-            </label>
-            <textarea
-              rows={4}
-              value={postBody}
-              onChange={(e) => setPostBody(e.target.value)}
-              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs font-mono"
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handlePostEventBroadcast}
-          disabled={
-            Boolean(sendingType) ||
-            loadingCounts ||
-            (postAudience === "checked_in"
-              ? (counts?.checkedInHoldersCount ?? 0) === 0
-              : (counts?.ticketHoldersCount ?? 0) === 0)
-          }
-          className="w-full sm:w-auto px-5 py-2.5 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center justify-center gap-2 disabled:opacity-45 transition-colors"
-        >
-          {sendingType === "post_event_mailer" ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Send className="w-3.5 h-3.5" />
-          )}
-          <span>
-            {sendingType === "post_event_mailer"
-              ? "Dispatching Post-Event Emails..."
-              : `Send to ${
-                  postAudience === "checked_in"
-                    ? `${counts?.checkedInHoldersCount ?? 0} Checked-In Attendees`
-                    : `${counts?.ticketHoldersCount ?? 0} Verified Holders`
-                }`}
-          </span>
-        </button>
-      </div>
+      {/* Card 3: Merged Attendance-Based Post-Event Mailer (Certificates & Feedback) */}
+      <PostEventMailerCard
+        eventId={selectedEventId}
+        eventTitle={events.find((e) => e.id === selectedEventId)?.title || "Event"}
+        checkedInCount={counts?.checkedInHoldersCount ?? 0}
+        verifiedCount={counts?.ticketHoldersCount ?? 0}
+        loadingCounts={loadingCounts}
+        onFeedback={setFeedback}
+        disabled={Boolean(sendingType)}
+      />
     </section>
   );
 };

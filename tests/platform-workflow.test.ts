@@ -11,6 +11,7 @@ import { verifyWebhookAuth, generateWebhookSecret } from "../lib/security/webhoo
 import { checkRateLimit } from "../lib/security/rate-limit";
 import {
   renderEmailTemplate,
+  renderPostEventEmail,
   DEFAULT_TICKET_CONFIRMATION_TEMPLATE,
   htmlToPlainText,
   applyTemplateMailMode,
@@ -342,6 +343,45 @@ describe("Email Template Engine & Exponential Backoff", () => {
     assert.equal(perTplNormal.html.includes("max-width:580px"), false);
     assert.equal(perTplNormal.html.includes("<!--mail-style:"), false);
     assert.ok(perTplNormal.html.includes("<strong>Note:</strong>"));
+
+    // Post-Event Mailer: Feedback Form button/link + Certificate PDF attachment notice + Normal vs Designed
+    const postFeedbackDesigned = renderPostEventEmail({
+      subject: "Feedback & Cert – {{event_name}}",
+      bodyText: "Hello {{attendee_name}},\n\nThanks for joining!",
+      variables: {
+        event_name: "CloudCraft",
+        attendee_name: "Devansh",
+        registration_id: "REG26-P1",
+        ticket_id: "AWS26-P1",
+      },
+      feedbackUrl: "https://forms.gle/testfeedback",
+      certificateUrl: "https://drive.google.com/drive/folders/abc",
+      hasPdfAttachment: true,
+      theme: { mailStyle: "designed" },
+    });
+    assert.ok(postFeedbackDesigned.html.includes("Submit Quick Feedback"));
+    assert.ok(postFeedbackDesigned.html.includes("https://forms.gle/testfeedback"));
+    assert.ok(postFeedbackDesigned.html.includes("Access Participation Certificate"));
+    assert.ok(postFeedbackDesigned.html.includes("personalized PDF Certificate is attached"));
+    assert.ok(postFeedbackDesigned.text.includes("Feedback Form: https://forms.gle/testfeedback"));
+
+    const postFeedbackNormal = renderPostEventEmail({
+      subject: "Feedback Only – {{event_name}}",
+      bodyText: "Hi {{attendee_name}},\n\nPlease share feedback.",
+      variables: {
+        event_name: "CloudCraft",
+        attendee_name: "Devansh",
+        registration_id: "REG26-P2",
+        ticket_id: "AWS26-P2",
+      },
+      feedbackUrl: "https://forms.gle/onlyfeedback",
+      hasPdfAttachment: false,
+      theme: { mailStyle: "normal" },
+    });
+    assert.equal(postFeedbackNormal.html.includes("border-radius:12px"), false);
+    assert.equal(postFeedbackNormal.html.includes("PDF Certificate is attached"), false);
+    assert.ok(postFeedbackNormal.html.includes("<strong>Feedback Form:</strong>"));
+    assert.ok(postFeedbackNormal.html.includes("https://forms.gle/onlyfeedback"));
 
     // Anti-spam sender alignment & plain-text generation
     assert.equal(sanitizeDisplayName("AWS STUDENT BUILDER GROUP"), "AWS Student Builder Group - LJIET");

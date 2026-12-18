@@ -3,16 +3,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Award,
-  CheckCircle2,
   Eye,
   Loader2,
   Save,
-  Send,
-  Users,
   X,
   Download,
 } from "lucide-react";
 import { CertificateDesigner } from "@/components/admin/CertificateDesigner";
+import { PostEventMailerCard } from "@/components/admin/PostEventMailerCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   createDefaultCertificateTemplate,
@@ -26,7 +24,6 @@ export default function CertificatesStudioPage() {
     createDefaultCertificateTemplate("DEFAULT")
   );
   const [sampleName, setSampleName] = useState<string>("Devansh Joshi");
-  const [audience, setAudience] = useState<"checked_in" | "all_verified">("checked_in");
   const [checkedInCount, setCheckedInCount] = useState<number>(0);
   const [verifiedCount, setVerifiedCount] = useState<number>(0);
   const [checkedInAttendees, setCheckedInAttendees] = useState<any[]>([]);
@@ -34,9 +31,6 @@ export default function CertificatesStudioPage() {
   const [saving, setSaving] = useState<boolean>(false);
   const [previewingPdf, setPreviewingPdf] = useState<boolean>(false);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
-  const [sendingBatch, setSendingBatch] = useState<boolean>(false);
-  const [sendingTest, setSendingTest] = useState<boolean>(false);
-  const [testEmail, setTestEmail] = useState<string>("");
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -135,78 +129,6 @@ export default function CertificatesStudioPage() {
     }
   };
 
-  const handleSendTest = async () => {
-    if (!testEmail.trim() || !testEmail.includes("@")) {
-      setToast({ type: "error", text: "Enter a valid email address for the test certificate." });
-      return;
-    }
-    setSendingTest(true);
-    setToast(null);
-    try {
-      const res = await fetch("/api/admin/certificates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_test",
-          eventId: selectedEventId,
-          template,
-          sampleName,
-          testEmail: testEmail.trim(),
-          subject: template.emailSubject,
-          bodyText: template.emailBody,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to send test certificate.");
-      setToast({ type: "success", text: json.message });
-    } catch (err: any) {
-      setToast({ type: "error", text: err?.message || "Test send failed." });
-    } finally {
-      setSendingTest(false);
-    }
-  };
-
-  const handleSendBatch = async () => {
-    if (selectedEventId === "DEFAULT") {
-      setToast({ type: "error", text: "Select a specific event above before dispatching certificates." });
-      return;
-    }
-    const targetCount = audience === "checked_in" ? checkedInCount : verifiedCount;
-    if (
-      !window.confirm(
-        `Generate personalized PDF certificates using this exact layout and email them to ${targetCount} ${
-          audience === "checked_in" ? "scanned (checked-in) attendees" : "verified ticket holders"
-        } of "${activeEventTitle}"?`
-      )
-    ) {
-      return;
-    }
-
-    setSendingBatch(true);
-    setToast(null);
-    try {
-      const res = await fetch("/api/admin/certificates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send_batch",
-          eventId: selectedEventId,
-          template,
-          audience,
-          subject: template.emailSubject,
-          bodyText: template.emailBody,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to dispatch certificates.");
-      setToast({ type: "success", text: json.message });
-    } catch (err: any) {
-      setToast({ type: "error", text: err?.message || "Dispatch failed." });
-    } finally {
-      setSendingBatch(false);
-    }
-  };
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
       {/* Header */}
@@ -300,137 +222,26 @@ export default function CertificatesStudioPage() {
         />
       )}
 
-      {/* Attendance-Based Certificate Dispatch Section */}
-      <div className="bg-white border border-emerald-200 rounded-card p-5 shadow-subtle space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
-          <div>
-            <h2 className="text-sm font-black text-content-primary flex items-center gap-2">
-              <Send className="w-4 h-4 text-emerald-600" />
-              <span>2. Email Personalized PDF Certificates to Scanned Attendees</span>
-            </h2>
-            <p className="text-xs text-content-muted mt-0.5">
-              Each eligible student receives an individual email with their own named PDF certificate attached, wrapped in your saved Default Mail Theme.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAudience("checked_in")}
-              className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 ${
-                audience === "checked_in"
-                  ? "bg-emerald-600 border-emerald-600 text-white"
-                  : "bg-white border-border-default text-content-secondary"
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Scanned Passes Only ({checkedInCount})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setAudience("all_verified")}
-              className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 ${
-                audience === "all_verified"
-                  ? "bg-[#161E2D] border-[#161E2D] text-white"
-                  : "bg-white border-border-default text-content-secondary"
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>All Verified Holders ({verifiedCount})</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-          <div className="lg:col-span-7 space-y-3">
-            <div>
-              <label className="block text-[11px] font-bold text-content-secondary mb-1">
-                Certificate Email Subject
-              </label>
-              <input
-                type="text"
-                value={template.emailSubject}
-                onChange={(e) => setTemplate((t) => ({ ...t, emailSubject: e.target.value }))}
-                className="w-full px-3 py-2 rounded-input border border-border-default font-semibold"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-content-secondary mb-1">
-                Email Body Copy (supports {"{{attendee_name}}"}, {"{{event_name}}"}, {"{{ticket_id}}"})
-              </label>
-              <textarea
-                rows={6}
-                value={template.emailBody}
-                onChange={(e) => setTemplate((t) => ({ ...t, emailBody: e.target.value }))}
-                className="w-full px-3 py-2 rounded-input border border-border-default font-mono leading-relaxed"
-              />
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 space-y-4">
-            <div className="p-3.5 rounded-xl bg-bg-secondary border border-border-subtle space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-content-muted">
-                Scanned Attendees Preview ({checkedInCount})
-              </div>
-              {checkedInAttendees.length === 0 ? (
-                <p className="text-xs text-content-muted">
-                  No passes have been marked Entered/Scanned for this event yet.
-                </p>
-              ) : (
-                <div className="max-h-36 overflow-y-auto divide-y divide-border-subtle">
-                  {checkedInAttendees.map((a) => (
-                    <div key={a.bookingId} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <div className="min-w-0">
-                        <div className="font-bold text-content-primary truncate">{a.fullName}</div>
-                        <div className="text-content-muted truncate">{a.email}</div>
-                      </div>
-                      <span className="font-mono font-bold text-emerald-700 shrink-0">{a.passCode}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="email"
-                value={testEmail}
-                onChange={(e) => setTestEmail(e.target.value)}
-                placeholder="Test email address..."
-                className="flex-1 px-3 py-2 rounded-input border border-border-default text-xs"
-              />
-              <button
-                type="button"
-                disabled={sendingTest}
-                onClick={handleSendTest}
-                className="px-3.5 py-2 rounded-input bg-content-primary text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
-              >
-                {sendingTest ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                <span>Send 1 Test</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              disabled={
-                sendingBatch ||
-                selectedEventId === "DEFAULT" ||
-                (audience === "checked_in" ? checkedInCount === 0 : verifiedCount === 0)
-              }
-              onClick={handleSendBatch}
-              className="w-full py-2.5 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center justify-center gap-2 disabled:opacity-45"
-            >
-              {sendingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Award className="w-4 h-4" />}
-              <span>
-                {sendingBatch
-                  ? "Generating & Emailing Certificates..."
-                  : `Send Personalized Certificates (${
-                      audience === "checked_in" ? checkedInCount : verifiedCount
-                    })`}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Merged Attendance-Based Post-Event Mailer (Certificates & Feedback) */}
+      <PostEventMailerCard
+        key={selectedEventId}
+        eventId={selectedEventId}
+        eventTitle={activeEventTitle}
+        checkedInCount={checkedInCount}
+        verifiedCount={verifiedCount}
+        loadingCounts={loading}
+        defaultAttachCertificatePdf={true}
+        showStudioLink={false}
+        certificateTemplate={template}
+        sampleName={sampleName}
+        checkedInAttendees={checkedInAttendees}
+        initialSubject={template.emailSubject}
+        initialBody={template.emailBody}
+        onSubjectBodyChange={(emailSubject, emailBody) =>
+          setTemplate((t) => ({ ...t, emailSubject, emailBody }))
+        }
+        onFeedback={setToast}
+      />
       {/* Inline Rendered PDF Preview Modal */}
       {previewPdfUrl && (
         <div
