@@ -48,6 +48,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
   );
   const [feedbackUrl, setFeedbackUrl] = useState("");
   const [certificateUrl, setCertificateUrl] = useState("");
+  const [postMailStyle, setPostMailStyle] = useState<"inherit" | "designed" | "normal">("inherit");
 
   useEffect(() => {
     if (preselectedEventId) {
@@ -157,6 +158,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
           bodyText: postBody,
           feedbackUrl: feedbackUrl.trim(),
           certificateUrl: certificateUrl.trim(),
+          mailStyle: postMailStyle,
         }),
       });
       const data = await res.json();
@@ -407,7 +409,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label className="text-[11px] font-bold text-content-secondary block mb-1">
               Certificate Portal / Drive URL (Optional CTA Button)
@@ -431,6 +433,20 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
               placeholder="https://forms.gle/..."
               className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs"
             />
+          </div>
+          <div>
+            <label className="text-[11px] font-bold text-content-secondary block mb-1">
+              Email Format
+            </label>
+            <select
+              value={postMailStyle}
+              onChange={(e) => setPostMailStyle(e.target.value as any)}
+              className="w-full bg-white border border-border-default rounded-input px-3 py-2 text-xs font-semibold"
+            >
+              <option value="inherit">Use Global Mail Theme</option>
+              <option value="designed">Designed Card Mail</option>
+              <option value="normal">Normal Text Mail</option>
+            </select>
           </div>
         </div>
 

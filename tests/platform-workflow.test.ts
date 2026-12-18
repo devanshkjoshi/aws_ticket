@@ -9,7 +9,13 @@ import {
 } from "../lib/security/csv-sanitize";
 import { verifyWebhookAuth, generateWebhookSecret } from "../lib/security/webhook-auth";
 import { checkRateLimit } from "../lib/security/rate-limit";
-import { renderEmailTemplate, DEFAULT_TICKET_CONFIRMATION_TEMPLATE, htmlToPlainText } from "../lib/email/template-engine";
+import {
+  renderEmailTemplate,
+  DEFAULT_TICKET_CONFIRMATION_TEMPLATE,
+  htmlToPlainText,
+  applyTemplateMailMode,
+  extractTemplateMailMode,
+} from "../lib/email/template-engine";
 import { EMAIL_THEME_PRESETS } from "../lib/email/theme";
 import { sanitizeDisplayName, buildAlignedFromHeader } from "../lib/email/smtp";
 import {
@@ -296,6 +302,46 @@ describe("Email Template Engine & Exponential Backoff", () => {
     assert.equal(richRendered.html.includes("<script>"), false);
     assert.equal(richRendered.html.includes("onerror="), false);
     assert.equal(richRendered.html.includes("javascript:"), false);
+
+    // Normal Text Mail mode vs Designed Mail mode (global theme & per-template override)
+    const normalGlobalRendered = renderEmailTemplate({
+      subject: "Quick update for {{attendee_name}}",
+      bodyText: "Hi {{attendee_name}},\n\nSee you tomorrow at {{event_name}}!",
+      variables: {
+        event_name: "CloudCraft",
+        attendee_name: "Devansh",
+        registration_id: "REG26-NORM01",
+        ticket_id: "AWS26-NORM01",
+        pass_url: "https://tempdemodevansh.vercel.app/pass/norm",
+      },
+      theme: { mailStyle: "normal" },
+    });
+    assert.equal(normalGlobalRendered.html.includes("background-color:#F1F5F9"), false);
+    assert.equal(normalGlobalRendered.html.includes("border-radius:12px"), false);
+    assert.ok(normalGlobalRendered.html.includes("<strong>DIGITAL TICKET ID:</strong>"));
+    assert.ok(normalGlobalRendered.html.includes("AWS26-NORM01"));
+    assert.ok(normalGlobalRendered.html.includes("https://tempdemodevansh.vercel.app/pass/norm"));
+    assert.ok(normalGlobalRendered.html.includes("background-color:#FFFFFF"));
+
+    const markedHtml = applyTemplateMailMode("<p><strong>Note:</strong> Bring your laptop.</p>", "normal");
+    assert.equal(extractTemplateMailMode(markedHtml).mailMode, "normal");
+    assert.equal(htmlToPlainText(markedHtml), "Note: Bring your laptop.");
+    const perTplNormal = renderEmailTemplate({
+      subject: "Reminder – {{event_name}}",
+      bodyText: "Note: Bring your laptop.",
+      bodyHtml: markedHtml,
+      variables: {
+        event_name: "CloudCraft",
+        attendee_name: "Devansh",
+        registration_id: "REG26-N2",
+        ticket_id: "AWS26-N2",
+        pass_url: "https://tempdemodevansh.vercel.app/pass/n2",
+      },
+      theme: { mailStyle: "designed" },
+    });
+    assert.equal(perTplNormal.html.includes("max-width:580px"), false);
+    assert.equal(perTplNormal.html.includes("<!--mail-style:"), false);
+    assert.ok(perTplNormal.html.includes("<strong>Note:</strong>"));
 
     // Anti-spam sender alignment & plain-text generation
     assert.equal(sanitizeDisplayName("AWS STUDENT BUILDER GROUP"), "AWS Student Builder Group - LJIET");

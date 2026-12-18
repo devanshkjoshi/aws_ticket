@@ -21,6 +21,7 @@ import {
   generateTestEmailHtml,
 } from "./templates";
 import { htmlToPlainText } from "./template-engine";
+import { getActiveEmailTheme } from "./theme-server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getOrLoadCache, invalidateCache } from "@/lib/cache/ttl-cache";
 import { decryptSecret } from "@/lib/security/crypto";
@@ -269,7 +270,8 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP not configured" };
     }
 
-    const htmlContent = generatePassEmailHtml(params);
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generatePassEmailHtml({ ...params, theme: activeTheme });
     const attachments: any[] = [];
     if (params.pdfBuffer) {
       attachments.push({
@@ -414,7 +416,8 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP not configured" };
     }
 
-    const htmlContent = generateApprovalPaymentEmailHtml(params);
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generateApprovalPaymentEmailHtml({ ...params, theme: activeTheme });
 
     try {
       const info = await transporter.sendMail(
@@ -445,7 +448,8 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP not configured" };
     }
 
-    const htmlContent = generateApprovalRejectedEmailHtml(params);
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generateApprovalRejectedEmailHtml({ ...params, theme: activeTheme });
 
     try {
       const info = await transporter.sendMail(
@@ -476,7 +480,8 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP not configured" };
     }
 
-    const htmlContent = generateEventReminderEmailHtml(params);
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generateEventReminderEmailHtml({ ...params, theme: activeTheme });
 
     try {
       const info = await transporter.sendMail(
@@ -507,7 +512,8 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP not configured" };
     }
 
-    const htmlContent = generateNewEventAnnouncementEmailHtml(params);
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generateNewEventAnnouncementEmailHtml({ ...params, theme: activeTheme });
 
     try {
       const info = await transporter.sendMail(

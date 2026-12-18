@@ -1,4 +1,9 @@
-import { mergeEmailTheme, type EmailThemeConfig } from "./theme";
+import {
+  mergeEmailTheme,
+  type EmailStyleMode,
+  type EmailTemplateMailMode,
+  type EmailThemeConfig,
+} from "./theme";
 
 export interface EmailTemplateVariables {
   event_name: string;
@@ -115,6 +120,7 @@ function interpolateString(template: string, vars: EmailTemplateVariables, htmlE
 
 export function htmlToPlainText(html: string): string {
   return String(html || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<\/(p|div|tr|h[1-6]|li|br\s*\/?)>/gi, "\n")
@@ -155,6 +161,38 @@ export function resolveEmailImageUrl(url: string | undefined, baseAppUrl?: strin
     return origin ? `${origin}${clean}` : clean;
   }
   return "";
+}
+
+const MAIL_STYLE_MARKER_RE = /^\s*<!--mail-style:(designed|normal)-->\s*/i;
+
+/**
+ * Reads any per-template mail style override stored at the start of bodyHtml
+ * and returns the clean HTML without the hidden marker comment.
+ */
+export function extractTemplateMailMode(bodyHtml?: string | null): {
+  mailMode: EmailTemplateMailMode;
+  cleanBodyHtml: string;
+} {
+  const raw = String(bodyHtml || "");
+  const match = raw.match(MAIL_STYLE_MARKER_RE);
+  if (!match) {
+    return { mailMode: "inherit", cleanBodyHtml: raw };
+  }
+  const mode = match[1].toLowerCase() === "normal" ? "normal" : "designed";
+  return {
+    mailMode: mode,
+    cleanBodyHtml: raw.replace(MAIL_STYLE_MARKER_RE, ""),
+  };
+}
+
+/**
+ * Prepends (or removes) the per-template mail style marker safely so templates can choose
+ * Inherit Global Theme, Designed Card Mail, or Normal Text Mail without extra DB columns.
+ */
+export function applyTemplateMailMode(bodyHtml: string, mailMode: EmailTemplateMailMode): string {
+  const { cleanBodyHtml } = extractTemplateMailMode(bodyHtml);
+  if (mailMode === "inherit") return cleanBodyHtml;
+  return `<!--mail-style:${mailMode}-->${cleanBodyHtml}`;
 }
 
 /**
@@ -238,6 +276,25 @@ export function wrapTransactionalEmailHtml(params: {
   baseAppUrl?: string;
 }): string {
   const t = mergeEmailTheme(params.theme);
+  const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
+
+  if (t.mailStyle === "normal") {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>${escapeHtml(params.title)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#FFFFFF;color:${bodyClr};margin:0;padding:16px 20px;-webkit-font-smoothing:antialiased;">
+  <div style="max-width:600px;font-size:14px;line-height:1.65;color:${bodyClr};">
+    ${params.bodyHtml}
+  </div>
+</body>
+</html>`;
+  }
+
   const outerBg = sanitizeCssColor(t.outerBackgroundColor, "#F1F5F9");
   const cardBg = sanitizeCssColor(t.cardBackgroundColor, "#FFFFFF");
   const cardBorder = sanitizeCssColor(t.cardBorderColor, "#E2E8F0");
@@ -247,7 +304,6 @@ export function wrapTransactionalEmailHtml(params: {
   const eyebrowClr = sanitizeCssColor(t.eyebrowColor, "#FF9900");
   const footerBg = sanitizeCssColor(t.footerBgColor, "#F8FAFC");
   const mutedClr = sanitizeCssColor(t.mutedTextColor, "#64748B");
-  const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
 
   const badgeColors = {
     success: "background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;",
@@ -355,6 +411,7 @@ export function renderEmailTemplate(params: {
   ctaUrl?: string;
   ctaLabel?: string;
   theme?: Partial<EmailThemeConfig> | null;
+  mailStyleOverride?: EmailTemplateMailMode;
   baseAppUrl?: string;
 }): { subject: string; text: string; html: string } {
   const {
@@ -367,10 +424,19 @@ export function renderEmailTemplate(params: {
     ctaUrl,
     ctaLabel,
     theme,
+    mailStyleOverride,
     baseAppUrl,
   } = params;
 
-  const t = mergeEmailTheme(theme);
+  const { mailMode: embeddedMailMode, cleanBodyHtml } = extractTemplateMailMode(bodyHtml);
+  const resolvedMode: EmailStyleMode =
+    mailStyleOverride && mailStyleOverride !== "inherit"
+      ? mailStyleOverride
+      : embeddedMailMode !== "inherit"
+        ? embeddedMailMode
+        : mergeEmailTheme(theme).mailStyle;
+
+  const t = mergeEmailTheme({ ...theme, mailStyle: resolvedMode });
   const bodyClr = sanitizeCssColor(t.bodyTextColor, "#334155");
   const mutedClr = sanitizeCssColor(t.mutedTextColor, "#64748B");
   const accent = sanitizeCssColor(t.accentColor, "#FF9900");
@@ -382,10 +448,23 @@ export function renderEmailTemplate(params: {
   const renderedSubject = interpolateString(subject, variables, false).trim();
   const renderedText = interpolateString(bodyText, variables, false);
 
+  const isNormalMode = resolvedMode === "normal";
+  const resolvedCtaUrl = ctaUrl || variables.pass_url;
+  const resolvedCtaLabel = ctaLabel || t.ctaLabel;
+
+  const hasCleanBodyHtml = Boolean(cleanBodyHtml && cleanBodyHtml.trim());
+  const interpolatedBodyForCheck = hasCleanBodyHtml
+    ? interpolateString(cleanBodyHtml, variables, false)
+    : renderedText;
+
   const ticketBoxHtml =
     t.showTicketBox && variables.ticket_id
-      ? t.ticketBoxStyle === "dark-card"
-        ? `
+      ? isNormalMode
+        ? interpolatedBodyForCheck.includes(variables.ticket_id)
+          ? ""
+          : `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:14px 0 0 0;"><strong>${escapeHtml(t.ticketBoxLabel)}:</strong> ${escapeHtml(variables.ticket_id)}${variables.registration_id ? ` (Reg ID: ${escapeHtml(variables.registration_id)})` : ""}</p>`
+        : t.ticketBoxStyle === "dark-card"
+          ? `
     <div style="background:${ticketBg};color:${ticketText};border-radius:12px;padding:18px 20px;margin:18px 0;text-align:center;">
       <div style="font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:${accent};font-weight:800;margin-bottom:6px;">
         ${escapeHtml(t.ticketBoxLabel)}
@@ -397,7 +476,7 @@ export function renderEmailTemplate(params: {
         Reg ID: ${escapeHtml(variables.registration_id)}
       </div>
     </div>`
-        : `
+          : `
     <div style="background:${ticketBg};border:1px solid #CBD5E1;border-radius:10px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:11px;color:${mutedClr};font-weight:600;margin-bottom:4px;">
         ${escapeHtml(t.ticketBoxLabel)}
@@ -411,11 +490,13 @@ export function renderEmailTemplate(params: {
     </div>`
       : "";
 
-  const resolvedCtaUrl = ctaUrl || variables.pass_url;
-  const resolvedCtaLabel = ctaLabel || t.ctaLabel;
   const ctaHtml =
     t.showCtaButton && resolvedCtaUrl
-      ? `
+      ? isNormalMode
+        ? interpolatedBodyForCheck.includes(resolvedCtaUrl)
+          ? ""
+          : `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:10px 0 0 0;">${escapeHtml(resolvedCtaLabel)}: <a href="${escapeHtml(resolvedCtaUrl)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(resolvedCtaUrl)}</a></p>`
+        : `
     <div style="text-align:center;margin:20px 0 8px 0;">
       <a href="${escapeHtml(resolvedCtaUrl)}" style="display:inline-block;background:${ctaBg};color:${ctaClr};text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
         ${escapeHtml(resolvedCtaLabel)}
@@ -423,9 +504,9 @@ export function renderEmailTemplate(params: {
     </div>`
       : "";
 
-  if (bodyHtml && bodyHtml.trim()) {
+  if (hasCleanBodyHtml) {
     const interpolatedCustom = sanitizeEmailHtml(
-      interpolateString(bodyHtml, variables, true),
+      interpolateString(cleanBodyHtml, variables, true),
       baseAppUrl
     );
     if (/^\s*(<!doctype|<html)/i.test(interpolatedCustom)) {

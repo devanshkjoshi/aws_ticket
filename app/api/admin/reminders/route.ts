@@ -90,6 +90,7 @@ export async function POST(request: NextRequest) {
       bodyText = "",
       feedbackUrl = "",
       certificateUrl = "",
+      mailStyle = "inherit",
     } = body;
 
     if (
@@ -283,6 +284,7 @@ export async function POST(request: NextRequest) {
               ctaUrl: primaryActionUrl,
               ctaLabel: primaryActionLabel,
               theme: activeTheme,
+              mailStyleOverride: mailStyle,
             });
 
             return emailProvider.sendTemplatedEmail({

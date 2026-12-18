@@ -153,6 +153,7 @@ export async function POST(request: Request) {
         badgeText,
         badgeStyle,
         theme: themeToUse,
+        mailStyleOverride: body.mailStyle,
         baseAppUrl: previewOrigin,
       });
 

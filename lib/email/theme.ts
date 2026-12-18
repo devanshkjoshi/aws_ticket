@@ -1,7 +1,10 @@
 export type EmailThemePresetId = "aws-navy-gold" | "aws-light-minimal" | "aws-cobalt" | "custom";
+export type EmailStyleMode = "designed" | "normal";
+export type EmailTemplateMailMode = "inherit" | EmailStyleMode;
 
 export interface EmailThemeConfig {
   preset: EmailThemePresetId;
+  mailStyle: EmailStyleMode;
   headerStyle: "banner" | "clean-top-bar";
   showHeaderLogo: boolean;
   headerLogoUrl: string;
@@ -34,6 +37,7 @@ export interface EmailThemeConfig {
 
 export const DEFAULT_EMAIL_THEME: EmailThemeConfig = {
   preset: "aws-navy-gold",
+  mailStyle: "designed",
   headerStyle: "banner",
   showHeaderLogo: false,
   headerLogoUrl: "/assets/ticket-aws-sbg-logo.png",

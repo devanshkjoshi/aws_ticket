@@ -6,6 +6,7 @@ import type {
   NewEventAnnouncementEmailParams,
 } from "./types";
 import { wrapTransactionalEmailHtml } from "./template-engine";
+import type { EmailThemeConfig } from "./theme";
 
 function wrapEmailShell(params: {
   title: string;
@@ -15,11 +16,14 @@ function wrapEmailShell(params: {
   badgeText: string;
   badgeStyle: "success" | "info" | "warning" | "danger";
   bodyHtml: string;
+  theme?: Partial<EmailThemeConfig> | null;
 }): string {
   return wrapTransactionalEmailHtml(params);
 }
 
-export function generatePassEmailHtml(params: PassEmailParams): string {
+export function generatePassEmailHtml(
+  params: PassEmailParams & { theme?: Partial<EmailThemeConfig> | null }
+): string {
   const {
     attendeeName,
     enrollmentId,
@@ -86,10 +90,13 @@ export function generatePassEmailHtml(params: PassEmailParams): string {
     badgeText: "✓ Ticket Confirmed",
     badgeStyle: "success",
     bodyHtml,
+    theme: params.theme,
   });
 }
 
-export function generateApprovalPaymentEmailHtml(params: ApprovalPaymentEmailParams): string {
+export function generateApprovalPaymentEmailHtml(
+  params: ApprovalPaymentEmailParams & { theme?: Partial<EmailThemeConfig> | null }
+): string {
   const {
     attendeeName,
     enrollmentId,
@@ -143,10 +150,13 @@ export function generateApprovalPaymentEmailHtml(params: ApprovalPaymentEmailPar
     badgeText: "✓ Approved · Payment Pending",
     badgeStyle: "info",
     bodyHtml,
+    theme: params.theme,
   });
 }
 
-export function generateApprovalRejectedEmailHtml(params: ApprovalRejectedEmailParams): string {
+export function generateApprovalRejectedEmailHtml(
+  params: ApprovalRejectedEmailParams & { theme?: Partial<EmailThemeConfig> | null }
+): string {
   const {
     attendeeName,
     enrollmentId,
@@ -200,6 +210,7 @@ export function generateApprovalRejectedEmailHtml(params: ApprovalRejectedEmailP
     badgeText: "Application Not Approved",
     badgeStyle: "danger",
     bodyHtml,
+    theme: params.theme,
   });
 }
 
@@ -252,7 +263,9 @@ export function generateTestEmailHtml(): string {
   });
 }
 
-export function generateEventReminderEmailHtml(params: EventReminderEmailParams): string {
+export function generateEventReminderEmailHtml(
+  params: EventReminderEmailParams & { theme?: Partial<EmailThemeConfig> | null }
+): string {
   const {
     attendeeName,
     enrollmentId,
@@ -308,10 +321,13 @@ export function generateEventReminderEmailHtml(params: EventReminderEmailParams)
     badgeText: "Reminder · QR Ready",
     badgeStyle: "info",
     bodyHtml,
+    theme: params.theme,
   });
 }
 
-export function generateNewEventAnnouncementEmailHtml(params: NewEventAnnouncementEmailParams): string {
+export function generateNewEventAnnouncementEmailHtml(
+  params: NewEventAnnouncementEmailParams & { theme?: Partial<EmailThemeConfig> | null }
+): string {
   const {
     recipientName,
     eventTitle,
@@ -371,5 +387,6 @@ export function generateNewEventAnnouncementEmailHtml(params: NewEventAnnounceme
     badgeText: offerBadge || "Registrations Open",
     badgeStyle: "warning",
     bodyHtml,
+    theme: params.theme,
   });
 }
