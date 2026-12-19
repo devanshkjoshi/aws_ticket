@@ -25,6 +25,7 @@ import {
 } from "./StatusBadge";
 import { DrawerDetailSkeleton } from "./AdminSkeletons";
 import { MediaGalleryGrid, MediaLightboxModal } from "./DriveMediaPreview";
+import { InlineAttendeeNameEditor } from "./InlineAttendeeNameEditor";
 import { collectRegistrationMedia, parseMediaLinks, type ResolvedMediaItem } from "@/lib/media/google-drive";
 
 interface RegistrationDetailDrawerProps {
@@ -138,9 +139,20 @@ export function RegistrationDetailDrawer({
               {reg && <SourceBadge source={reg.registration_source} />}
               {reg && <PaymentStatusBadge status={reg.payment_status} />}
             </div>
-            <h2 className="text-lg font-black text-content-primary truncate mt-0.5">
-              {reg?.full_name || "Loading Registration..."}
-            </h2>
+            <div className="mt-0.5">
+              {reg ? (
+                <InlineAttendeeNameEditor
+                  name={reg.full_name || ""}
+                  onSave={(newName) => runAction("update_name", { fullName: newName })}
+                  textClassName="text-lg font-black text-content-primary truncate"
+                  inputClassName="px-2.5 py-1.5 rounded-input border border-accent-primary text-sm font-black text-content-primary bg-white w-64 focus:outline-none"
+                />
+              ) : (
+                <h2 className="text-lg font-black text-content-primary truncate">
+                  Loading Registration...
+                </h2>
+              )}
+            </div>
           </div>
           <button
             type="button"

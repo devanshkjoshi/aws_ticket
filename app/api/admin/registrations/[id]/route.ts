@@ -7,6 +7,7 @@ import {
   requestClarification,
   addInternalNote,
   retryEmailForBookingOrJob,
+  updateAttendeeName,
 } from "@/lib/services/registration-workflow";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
@@ -116,7 +117,7 @@ export async function PATCH(
 
   try {
     const body = await request.json();
-    const { action, reason, note, sendNotification, templateId, jobId, backgroundEmail } = body;
+    const { action, reason, note, sendNotification, templateId, jobId, backgroundEmail, fullName } = body;
     const baseAppUrl = resolveBaseUrl(request);
     const adminActor = {
       adminId: auth.ctx.adminId,
@@ -124,6 +125,23 @@ export async function PATCH(
       role: auth.ctx.role,
       ipAddress: auth.ctx.ipAddress,
     };
+
+    if (action === "update_name") {
+      const result = await updateAttendeeName({
+        bookingId: id,
+        fullName: String(fullName || ""),
+        admin: adminActor,
+      });
+      return NextResponse.json(
+        {
+          ...result,
+          message: result.success
+            ? `Attendee name updated to "${result.fullName}".`
+            : result.error || "Failed to update attendee name.",
+        },
+        { status: result.success ? 200 : 400, headers: NO_STORE_HEADERS }
+      );
+    }
 
     if (action === "verify_and_send") {
       const result = await verifyAndSendTicket({

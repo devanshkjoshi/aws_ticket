@@ -1085,3 +1085,138 @@ export async function retryEmailForBookingOrJob(params: {
     forceResend: true,
   });
 }
+
+/**
+ * Validates and normalizes an attendee name entered by an admin.
+ */
+export function normalizeAttendeeDisplayName(rawName: unknown): {
+  valid: boolean;
+  cleanName: string;
+  error?: string;
+} {
+  const cleanName = String(rawName ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleanName.length < 2) {
+    return { valid: false, cleanName, error: "Attendee name must be at least 2 characters." };
+  }
+  if (cleanName.length > 120) {
+    return { valid: false, cleanName, error: "Attendee name must be 120 characters or less." };
+  }
+  return { valid: true, cleanName };
+}
+
+/**
+ * Quickly updates an attendee's name across both the booking record and any issued QR passes,
+ * keeping tickets, certificates, scanner, live entries ledger, and emails in sync.
+ */
+export async function updateAttendeeName(params: {
+  bookingId?: string | null;
+  passId?: string | null;
+  fullName: string;
+  admin: AdminActor;
+}): Promise<{
+  success: boolean;
+  bookingId?: string;
+  fullName?: string;
+  error?: string;
+}> {
+  const check = normalizeAttendeeDisplayName(params.fullName);
+  if (!check.valid) {
+    return { success: false, error: check.error };
+  }
+
+  const supabase = createAdminClient();
+  const safeAdminId = params.admin.adminId && UUID_RE.test(params.admin.adminId) ? params.admin.adminId : null;
+  const nowIso = new Date().toISOString();
+
+  let targetBookingId = params.bookingId ? String(params.bookingId).trim() : "";
+  let existingPass: any = null;
+
+  if (!targetBookingId && params.passId) {
+    const { data: passRow } = await supabase
+      .from("passes")
+      .select("id, booking_id, event_id, attendee_name, pass_code")
+      .eq("id", String(params.passId).trim())
+      .maybeSingle();
+    existingPass = passRow;
+    if (passRow?.booking_id) {
+      targetBookingId = passRow.booking_id;
+    }
+  }
+
+  if (!targetBookingId && !existingPass) {
+    return { success: false, error: "Matching booking or pass not found." };
+  }
+
+  let previousName = existingPass?.attendee_name || "";
+  let eventId: string | null = existingPass?.event_id || null;
+
+  if (targetBookingId) {
+    const { data: bookingRow, error: bookingFetchErr } = await supabase
+      .from("bookings")
+      .select("id, full_name, event_id")
+      .eq("id", targetBookingId)
+      .maybeSingle();
+
+    if (bookingFetchErr || !bookingRow) {
+      return { success: false, error: "Registration not found." };
+    }
+
+    previousName = bookingRow.full_name || previousName;
+    eventId = bookingRow.event_id || eventId;
+
+    const { error: updBookingErr } = await supabase
+      .from("bookings")
+      .update({ full_name: check.cleanName, updated_at: nowIso })
+      .eq("id", targetBookingId);
+
+    if (updBookingErr) {
+      return { success: false, error: updBookingErr.message || "Failed to update attendee name." };
+    }
+
+    const { error: updPassesErr } = await supabase
+      .from("passes")
+      .update({ attendee_name: check.cleanName, updated_at: nowIso })
+      .eq("booking_id", targetBookingId);
+
+    if (updPassesErr) {
+      return { success: false, error: updPassesErr.message || "Failed to sync pass attendee name." };
+    }
+  } else if (existingPass) {
+    const { error: updPassErr } = await supabase
+      .from("passes")
+      .update({ attendee_name: check.cleanName, updated_at: nowIso })
+      .eq("id", existingPass.id);
+
+    if (updPassErr) {
+      return { success: false, error: updPassErr.message || "Failed to update pass name." };
+    }
+  }
+
+  await recordAuditLog({
+    adminId: safeAdminId,
+    adminUsername: params.admin.username,
+    adminRole: params.admin.role,
+    action: "ATTENDEE_NAME_UPDATED",
+    entityType: targetBookingId ? "registration" : "pass",
+    entityId: targetBookingId || existingPass?.id || "",
+    eventId,
+    beforeState: { full_name: previousName },
+    afterState: { full_name: check.cleanName },
+    details: {
+      previousName,
+      newName: check.cleanName,
+      passId: params.passId || existingPass?.id || null,
+    },
+    ipAddress: params.admin.ipAddress,
+  });
+
+  return {
+    success: true,
+    bookingId: targetBookingId || undefined,
+    fullName: check.cleanName,
+  };
+}

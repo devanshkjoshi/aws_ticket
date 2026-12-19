@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { EntryStatusBadge } from "@/components/admin/StatusBadge";
 import { TableRowsSkeleton } from "@/components/admin/AdminSkeletons";
+import { InlineAttendeeNameEditor } from "@/components/admin/InlineAttendeeNameEditor";
 
 interface EntrySummary {
   totalPasses: number;
@@ -162,6 +163,36 @@ export default function AdminLiveEntriesPage() {
   const showToastMsg = (type: "success" | "error", text: string) => {
     setToast({ type, text });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleRenamePassAttendee = async (passId: string, newName: string) => {
+    const res = await fetch("/api/admin/entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passId, action: "update_name", attendeeName: newName }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToastMsg("error", data.error || "Failed to update attendee name.");
+      throw new Error(data.error || "Failed to update attendee name.");
+    }
+    const savedName = data.fullName || newName;
+    setPasses((prev) =>
+      prev.map((item) =>
+        item.id === passId
+          ? {
+              ...item,
+              attendee_name: savedName,
+              bookings: Array.isArray(item.bookings)
+                ? item.bookings.map((b: any) => ({ ...b, full_name: savedName }))
+                : item.bookings
+                ? { ...item.bookings, full_name: savedName }
+                : item.bookings,
+            }
+          : item
+      )
+    );
+    showToastMsg("success", data.message || `Name updated to "${savedName}".`);
   };
 
   const handleDirectAction = async (
@@ -489,9 +520,10 @@ export default function AdminLiveEntriesPage() {
                           )}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="font-bold text-content-primary">
-                            {p.attendee_name || booking?.full_name}
-                          </div>
+                          <InlineAttendeeNameEditor
+                            name={p.attendee_name || booking?.full_name || "Attendee"}
+                            onSave={(newName) => handleRenamePassAttendee(p.id, newName)}
+                          />
                           {booking?.email && (
                             <div className="text-[11px] text-content-muted">{booking.email}</div>
                           )}

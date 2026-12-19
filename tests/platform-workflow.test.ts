@@ -37,7 +37,7 @@ import { buildOpaqueQrPayload } from "../lib/qr/payload";
 import { generatePassPdf } from "../lib/pdf/generate-pass-pdf";
 import { generateCertificatePdf } from "../lib/pdf/generate-certificate-pdf";
 import { createDefaultCertificateTemplate } from "../lib/pdf/certificate-types";
-import { computeNextRetryIso } from "../lib/services/registration-workflow";
+import { computeNextRetryIso, normalizeAttendeeDisplayName } from "../lib/services/registration-workflow";
 import { generateUniqueTicketCode } from "../lib/services/ticket-service";
 import { extractGoogleDriveFileId, parseMediaLinks, collectRegistrationMedia } from "../lib/media/google-drive";
 
@@ -405,6 +405,16 @@ describe("Email Template Engine & Exponential Backoff", () => {
     const t3 = new Date(computeNextRetryIso(3, 60)).getTime();
     assert.ok(t2 > t1);
     assert.ok(t3 > t2);
+  });
+
+  it("normalizes and validates admin attendee name edits", () => {
+    assert.deepEqual(normalizeAttendeeDisplayName("  devansh   joshi \n "), {
+      valid: true,
+      cleanName: "devansh joshi",
+    });
+    assert.equal(normalizeAttendeeDisplayName("A").valid, false);
+    assert.equal(normalizeAttendeeDisplayName("   ").valid, false);
+    assert.equal(normalizeAttendeeDisplayName("X".repeat(121)).valid, false);
   });
 });
 

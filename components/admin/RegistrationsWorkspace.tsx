@@ -30,6 +30,7 @@ import { RegistrationDetailDrawer } from "./RegistrationDetailDrawer";
 import { BulkProgressModal } from "./BulkProgressModal";
 import { TableRowsSkeleton } from "./AdminSkeletons";
 import { MediaLightboxModal } from "./DriveMediaPreview";
+import { InlineAttendeeNameEditor } from "./InlineAttendeeNameEditor";
 import { collectRegistrationMedia, type ResolvedMediaItem } from "@/lib/media/google-drive";
 
 interface RegistrationsWorkspaceProps {
@@ -209,6 +210,37 @@ export function RegistrationsWorkspace({
     } else {
       setSelectedIds(new Set(rows.map((r) => r.id)));
     }
+  };
+
+  const handleRowRenameAttendee = async (regId: string, newName: string) => {
+    setToast(null);
+    const res = await fetch(`/api/admin/registrations/${regId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "update_name", fullName: newName }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      setToast({ type: "error", text: json.error || "Failed to update attendee name." });
+      throw new Error(json.error || "Failed to update attendee name.");
+    }
+    const savedName = json.fullName || newName;
+    setRows((prev) =>
+      prev.map((row) =>
+        row.id === regId
+          ? {
+              ...row,
+              full_name: savedName,
+              passes: Array.isArray(row.passes)
+                ? row.passes.map((p: any) => ({ ...p, attendee_name: savedName }))
+                : row.passes
+                ? { ...row.passes, attendee_name: savedName }
+                : row.passes,
+            }
+          : row
+      )
+    );
+    setToast({ type: "success", text: json.message || `Name updated to "${savedName}".` });
   };
 
   const handleRowVerifyAndSend = async (reg: any) => {
@@ -658,7 +690,10 @@ export function RegistrationsWorkspace({
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <div className="font-bold text-content-primary">{reg.full_name}</div>
+                        <InlineAttendeeNameEditor
+                          name={reg.full_name}
+                          onSave={(newName) => handleRowRenameAttendee(reg.id, newName)}
+                        />
                         <div className="text-[11px] text-content-muted">{reg.email}</div>
                         <div className="text-[11px] text-content-muted">{reg.mobile_number}</div>
                       </td>

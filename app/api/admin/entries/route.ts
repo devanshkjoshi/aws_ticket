@@ -6,6 +6,7 @@ import { buildSafeCsv } from "@/lib/security/csv-sanitize";
 import { sanitizePostgrestValue } from "@/lib/security/postgrest";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { recordScanInGoogleSheetAsync } from "@/lib/google-sheets/sync-scan";
+import { updateAttendeeName } from "@/lib/services/registration-workflow";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -273,6 +274,7 @@ export async function POST(request: Request) {
       "undo_swag",
       "mark_lunch",
       "undo_lunch",
+      "update_name",
     ]);
     const action = allowedActions.has(body?.action) ? String(body.action) : "mark_entered";
 
@@ -280,6 +282,35 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Pass ID is required." },
         { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (action === "update_name") {
+      const nextName = String(body?.attendeeName ?? body?.fullName ?? "");
+      const upd = await updateAttendeeName({
+        passId,
+        fullName: nextName,
+        admin: {
+          adminId: auth.ctx.adminId,
+          username: auth.ctx.username,
+          role: auth.ctx.role,
+          ipAddress: auth.ctx.ipAddress,
+        },
+      });
+      if (!upd.success) {
+        return NextResponse.json(
+          { error: upd.error || "Failed to update attendee name." },
+          { status: 400, headers: NO_STORE_HEADERS }
+        );
+      }
+      return NextResponse.json(
+        {
+          success: true,
+          action,
+          fullName: upd.fullName,
+          message: `Attendee name updated to "${upd.fullName}".`,
+        },
+        { headers: NO_STORE_HEADERS }
       );
     }
 
