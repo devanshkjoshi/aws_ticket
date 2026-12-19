@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { GET as getRegistrations } from "../app/api/admin/registrations/route";
+import { GET as getRegistrations, DELETE as deleteRegistrationsRoute } from "../app/api/admin/registrations/route";
+import { PATCH as patchRegistrationById, DELETE as deleteRegistrationById } from "../app/api/admin/registrations/[id]/route";
 import { POST as postBulk } from "../app/api/admin/bulk/route";
 import { POST as postCsvImport } from "../app/api/admin/csv-import/route";
 import { POST as postGoogleForms } from "../app/api/admin/google-forms/route";
@@ -31,6 +32,28 @@ describe("Admin API Security & RBAC Guards", () => {
     // In unit context without Next request cookies store, requireAdminContext throws or returns 401
     for (const handler of [
       () => getRegistrations(req),
+      () =>
+        deleteRegistrationsRoute(
+          new Request("http://localhost:3000/api/admin/registrations", {
+            method: "DELETE",
+            body: JSON.stringify({ bookingIds: ["booking-1"] }),
+          })
+        ),
+      () =>
+        patchRegistrationById(
+          new Request("http://localhost:3000/api/admin/registrations/booking-1", {
+            method: "PATCH",
+            body: JSON.stringify({ action: "update_name", fullName: "New Name" }),
+          }),
+          { params: Promise.resolve({ id: "booking-1" }) }
+        ),
+      () =>
+        deleteRegistrationById(
+          new Request("http://localhost:3000/api/admin/registrations/booking-1", {
+            method: "DELETE",
+          }),
+          { params: Promise.resolve({ id: "booking-1" }) }
+        ),
       () => getAuditLogs(new Request("http://localhost:3000/api/admin/audit-logs")),
       () => getEntries(new Request("http://localhost:3000/api/admin/entries")),
       () =>

@@ -3,7 +3,7 @@ import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin"
 import { requireAdminContext } from "@/lib/admin/session";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 import { generateRegistrationCode } from "@/lib/services/registration-ingest";
-import { verifyAndSendTicket } from "@/lib/services/registration-workflow";
+import { verifyAndSendTicket, deleteRegistrations } from "@/lib/services/registration-workflow";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { validateIndianMobileNumber } from "@/lib/validators";
 import { sanitizePostgrestValue } from "@/lib/security/postgrest";
@@ -311,5 +311,37 @@ export async function POST(request: Request) {
     );
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Manual entry failed." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Database not configured." }, { status: 500 });
+  }
+
+  try {
+    const body = await request.json();
+    const bookingIds: string[] = Array.isArray(body?.bookingIds) ? body.bookingIds : [];
+    const res = await deleteRegistrations({
+      bookingIds,
+      admin: {
+        adminId: auth.ctx.adminId,
+        username: auth.ctx.username,
+        role: auth.ctx.role,
+        ipAddress: auth.ctx.ipAddress,
+      },
+    });
+    return NextResponse.json(res, {
+      status: res.success ? 200 : 400,
+      headers: NO_STORE_HEADERS,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "Failed to delete selected attendees." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

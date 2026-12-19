@@ -18,6 +18,7 @@ import {
   X,
   Zap,
   Image as ImageIcon,
+  Trash2,
 } from "lucide-react";
 import {
   PaymentStatusBadge,
@@ -241,6 +242,65 @@ export function RegistrationsWorkspace({
       )
     );
     setToast({ type: "success", text: json.message || `Name updated to "${savedName}".` });
+  };
+
+  const handleRowDeleteAttendee = async (reg: any) => {
+    const ok = window.confirm(
+      `Permanently delete attendee "${reg.full_name}" (${reg.registration_code || reg.email})?\n\nThis removes their registration, QR ticket pass, and payment records so they can re-register if needed.`
+    );
+    if (!ok) return;
+
+    setRowBusyId(reg.id);
+    setToast(null);
+    try {
+      const res = await fetch(`/api/admin/registrations/${reg.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to delete attendee.");
+      }
+      setRows((prev) => prev.filter((row) => row.id !== reg.id));
+      setTotal((prev) => Math.max(0, prev - 1));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(reg.id);
+        return next;
+      });
+      if (activeBookingId === reg.id) setActiveBookingId(null);
+      setToast({ type: "success", text: json.message || `Deleted "${reg.full_name}".` });
+    } catch (err: any) {
+      setToast({ type: "error", text: err?.message || "Failed to delete attendee." });
+    } finally {
+      setRowBusyId(null);
+    }
+  };
+
+  const handleBulkDeleteSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const ok = window.confirm(
+      `Permanently delete ${ids.length} selected attendee registration(s) along with their passes and payment records? This cannot be undone.`
+    );
+    if (!ok) return;
+
+    setToast(null);
+    try {
+      const res = await fetch("/api/admin/registrations", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingIds: ids }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to delete selected attendees.");
+      }
+      setSelectedIds(new Set());
+      setToast({ type: "success", text: json.message || `Deleted ${ids.length} attendee(s).` });
+      await loadData();
+    } catch (err: any) {
+      setToast({ type: "error", text: err?.message || "Bulk delete failed." });
+    }
   };
 
   const handleRowVerifyAndSend = async (reg: any) => {
@@ -562,7 +622,7 @@ export function RegistrationsWorkspace({
         )}
 
         {/* Bulk Action Toolbar */}
-        {(allowBulkVerify || allowBulkSendTickets) && (
+        {(allowBulkVerify || allowBulkSendTickets || selectedIds.size > 0) && (
           <div className="pt-2 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs text-content-secondary font-medium">
               <strong>{selectedIds.size}</strong> selected · <span>{total} total matching records</span>
@@ -620,6 +680,17 @@ export function RegistrationsWorkspace({
                   </button>
                 </>
               )}
+
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={handleBulkDeleteSelected}
+                className="px-3.5 py-1.5 rounded-input bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+                title="Permanently delete selected attendees"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Selected ({selectedIds.size})</span>
+              </button>
             </div>
           </div>
         )}
@@ -802,6 +873,16 @@ export function RegistrationsWorkspace({
                               <Download className="w-4 h-4" />
                             </a>
                           )}
+                          <button
+                            type="button"
+                            disabled={rowBusyId === reg.id}
+                            onClick={() => handleRowDeleteAttendee(reg)}
+                            className="p-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center"
+                            title="Delete Attendee"
+                            aria-label={`Delete ${reg.full_name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>

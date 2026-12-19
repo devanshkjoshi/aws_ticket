@@ -21,6 +21,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from "lucide-react";
 import { EntryStatusBadge } from "@/components/admin/StatusBadge";
 import { TableRowsSkeleton } from "@/components/admin/AdminSkeletons";
@@ -193,6 +194,35 @@ export default function AdminLiveEntriesPage() {
       )
     );
     showToastMsg("success", data.message || `Name updated to "${savedName}".`);
+  };
+
+  const handleDeletePassAttendee = async (pass: any) => {
+    const label = pass.attendee_name || pass.pass_code;
+    const ok = window.confirm(
+      `Permanently delete attendee "${label}" (${pass.pass_code}) and their registration/pass records? This cannot be undone.`
+    );
+    if (!ok) return;
+
+    setBusyPassId(pass.id);
+    try {
+      const res = await fetch("/api/admin/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passId: pass.id, action: "delete_attendee" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToastMsg("error", data.error || "Failed to delete attendee.");
+        return;
+      }
+      setPasses((prev) => prev.filter((item) => item.id !== pass.id));
+      showToastMsg("success", data.message || `Deleted "${label}".`);
+      fetchEntries(true);
+    } catch (err: any) {
+      showToastMsg("error", err?.message || "Network error deleting attendee.");
+    } finally {
+      setBusyPassId(null);
+    }
   };
 
   const handleDirectAction = async (
@@ -589,37 +619,49 @@ export default function AdminLiveEntriesPage() {
                           </div>
                         </td>
                         <td className="py-3 px-3 text-right whitespace-nowrap">
-                          {!isEntered ? (
+                          <div className="inline-flex items-center gap-2">
+                            {!isEntered ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDirectAction(p, "mark_entered")}
+                                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
+                                title="1-Click Direct Entry without QR scan"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <UserCheck className="w-4 h-4" />
+                                )}
+                                <span>Direct Entry</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDirectAction(p, "undo_entry")}
+                                className="px-3.5 py-2 rounded-xl border border-border-default text-content-muted hover:text-content-primary hover:bg-bg-elevated text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                                title="Reset entry back to Not Scanned"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                )}
+                                <span>Undo</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleDirectAction(p, "mark_entered")}
-                              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
-                              title="1-Click Direct Entry without QR scan"
+                              onClick={() => handleDeletePassAttendee(p)}
+                              className="p-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 inline-flex items-center"
+                              title="Delete Attendee"
+                              aria-label={`Delete ${p.attendee_name || p.pass_code}`}
                             >
-                              {isBusy ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <UserCheck className="w-4 h-4" />
-                              )}
-                              <span>Direct Entry</span>
+                              <Trash2 className="w-4 h-4" />
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleDirectAction(p, "undo_entry")}
-                              className="px-3.5 py-2 rounded-xl border border-border-default text-content-muted hover:text-content-primary hover:bg-bg-elevated text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-                              title="Reset entry back to Not Scanned"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <RotateCcw className="w-3.5 h-3.5" />
-                              )}
-                              <span>Undo</span>
-                            </button>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     );

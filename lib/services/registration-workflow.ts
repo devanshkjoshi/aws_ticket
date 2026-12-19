@@ -1220,3 +1220,186 @@ export async function updateAttendeeName(params: {
     fullName: check.cleanName,
   };
 }
+
+/**
+ * Permanently deletes one or more attendee registrations (or a standalone pass)
+ * along with all linked passes, entry logs, payments, notes, responses, and email jobs,
+ * while adjusting pass_types.sold_count for confirmed deletions and recording an audit log.
+ */
+export async function deleteRegistrations(params: {
+  bookingIds?: string[];
+  passId?: string | null;
+  admin: AdminActor;
+}): Promise<{
+  success: boolean;
+  deletedCount: number;
+  deletedIds: string[];
+  message?: string;
+  error?: string;
+}> {
+  const supabase = createAdminClient();
+  const safeAdminId = params.admin.adminId && UUID_RE.test(params.admin.adminId) ? params.admin.adminId : null;
+  const nowIso = new Date().toISOString();
+
+  let candidateIds = Array.isArray(params.bookingIds)
+    ? [...new Set(params.bookingIds.map((id) => String(id || "").trim()).filter(Boolean))].slice(0, 100)
+    : [];
+
+  let standalonePass: any = null;
+  if (candidateIds.length === 0 && params.passId) {
+    const cleanPassId = String(params.passId).trim();
+    const { data: passRow } = await supabase
+      .from("passes")
+      .select("id, booking_id, event_id, attendee_name, pass_code")
+      .eq("id", cleanPassId)
+      .maybeSingle();
+
+    if (!passRow) {
+      return { success: false, deletedCount: 0, deletedIds: [], error: "Pass not found." };
+    }
+    if (passRow.booking_id) {
+      candidateIds = [passRow.booking_id];
+    } else {
+      standalonePass = passRow;
+    }
+  }
+
+  // Handle orphaned pass with no booking row
+  if (standalonePass) {
+    try {
+      await supabase.from("entry_logs").delete().eq("pass_id", standalonePass.id);
+    } catch {}
+    await supabase.from("passes").delete().eq("id", standalonePass.id);
+
+    await recordAuditLog({
+      adminId: safeAdminId,
+      adminUsername: params.admin.username,
+      adminRole: params.admin.role,
+      action: "ATTENDEE_DELETED",
+      entityType: "pass",
+      entityId: standalonePass.id,
+      eventId: standalonePass.event_id,
+      beforeState: {
+        attendee_name: standalonePass.attendee_name,
+        pass_code: standalonePass.pass_code,
+      },
+      ipAddress: params.admin.ipAddress,
+    });
+
+    return {
+      success: true,
+      deletedCount: 1,
+      deletedIds: [standalonePass.id],
+      message: `Pass for ${standalonePass.attendee_name || standalonePass.pass_code} deleted.`,
+    };
+  }
+
+  if (candidateIds.length === 0) {
+    return { success: false, deletedCount: 0, deletedIds: [], error: "No attendee IDs selected for deletion." };
+  }
+
+  const { data: targetBookings, error: fetchErr } = await supabase
+    .from("bookings")
+    .select("id, event_id, full_name, email, registration_code, enrollment_id, status, pass_type_id, num_passes")
+    .in("id", candidateIds);
+
+  if (fetchErr || !targetBookings || targetBookings.length === 0) {
+    return { success: false, deletedCount: 0, deletedIds: [], error: "Attendee registration(s) not found." };
+  }
+
+  const validIds = targetBookings.map((b) => b.id);
+
+  const { data: passes } = await supabase
+    .from("passes")
+    .select("id")
+    .in("booking_id", validIds);
+  const passIds = (passes || []).map((p) => p.id);
+
+  // Clean up linked child tables safely before deleting parent booking
+  if (passIds.length > 0) {
+    try {
+      await supabase.from("entry_logs").delete().in("pass_id", passIds);
+    } catch {}
+    try {
+      await supabase.from("email_logs").delete().in("pass_id", passIds);
+    } catch {}
+  }
+
+  for (const childTable of ["email_logs", "email_jobs", "registration_notes", "registration_responses", "payments", "passes"]) {
+    try {
+      await supabase.from(childTable).delete().in("booking_id", validIds);
+    } catch {}
+  }
+
+  const { error: delErr } = await supabase.from("bookings").delete().in("id", validIds);
+  if (delErr) {
+    return {
+      success: false,
+      deletedCount: 0,
+      deletedIds: [],
+      error: delErr.message || "Failed to delete registration(s).",
+    };
+  }
+
+  // Reclaim pass capacity on pass_types for confirmed bookings
+  const tierDecrements = new Map<string, number>();
+  for (const b of targetBookings) {
+    if (b.status === "CONFIRMED" && b.pass_type_id) {
+      const qty = Math.max(1, Number(b.num_passes || 1));
+      tierDecrements.set(b.pass_type_id, (tierDecrements.get(b.pass_type_id) || 0) + qty);
+    }
+  }
+  for (const [passTypeId, decrement] of tierDecrements.entries()) {
+    const { data: pt } = await supabase
+      .from("pass_types")
+      .select("id, sold_count")
+      .eq("id", passTypeId)
+      .maybeSingle();
+    if (pt && (pt.sold_count || 0) > 0) {
+      await supabase
+        .from("pass_types")
+        .update({
+          sold_count: Math.max(0, Number(pt.sold_count || 0) - decrement),
+          updated_at: nowIso,
+        })
+        .eq("id", pt.id);
+    }
+  }
+
+  const first = targetBookings[0];
+  await recordAuditLog({
+    adminId: safeAdminId,
+    adminUsername: params.admin.username,
+    adminRole: params.admin.role,
+    action: "ATTENDEE_DELETED",
+    entityType: "registration",
+    entityId: validIds.length === 1 ? first.id : "bulk",
+    eventId: first.event_id,
+    beforeState:
+      validIds.length === 1
+        ? {
+            full_name: first.full_name,
+            email: first.email,
+            registration_code: first.registration_code,
+            enrollment_id: first.enrollment_id,
+          }
+        : {
+            deletedCount: validIds.length,
+            sampleNames: targetBookings.slice(0, 5).map((b) => b.full_name),
+          },
+    details: { deletedCount: validIds.length, bookingIds: validIds },
+    ipAddress: params.admin.ipAddress,
+  });
+
+  const label =
+    targetBookings.length === 1
+      ? targetBookings[0].full_name
+      : `${targetBookings.length} attendees`;
+
+  return {
+    success: true,
+    deletedCount: validIds.length,
+    deletedIds: validIds,
+    message: `Deleted ${label} permanently.`,
+  };
+}

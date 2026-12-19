@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Clock,
   FileText,
+  Trash2,
 } from "lucide-react";
 import {
   PaymentStatusBadge,
@@ -125,6 +126,32 @@ export function RegistrationDetailDrawer({
 
   const isVerified = reg?.payment_status === "VERIFIED" || reg?.status === "CONFIRMED";
   const isRejected = reg?.payment_status === "REJECTED";
+
+  const handleDeleteAttendee = async () => {
+    if (!bookingId || !reg) return;
+    const ok = window.confirm(
+      `Permanently delete attendee "${reg.full_name}" (${reg.registration_code || reg.email})?\n\nThis removes their registration, QR pass, and payment records permanently.`
+    );
+    if (!ok) return;
+
+    setActionBusy("delete_attendee");
+    setToast(null);
+    try {
+      const res = await fetch(`/api/admin/registrations/${bookingId}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to delete attendee.");
+      }
+      onUpdated();
+      onClose();
+    } catch (err: any) {
+      setToast({ type: "error", text: err?.message || "Failed to delete attendee." });
+    } finally {
+      setActionBusy(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex justify-end">
@@ -260,6 +287,21 @@ export function RegistrationDetailDrawer({
                       <span>Reopen for Verification</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={Boolean(actionBusy)}
+                    onClick={handleDeleteAttendee}
+                    className="ml-auto px-3.5 py-2 rounded-input bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                    title="Permanently delete this attendee"
+                  >
+                    {actionBusy === "delete_attendee" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>Delete User</span>
+                  </button>
                 </div>
 
                 {showRejectBox && (

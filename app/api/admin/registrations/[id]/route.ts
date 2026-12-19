@@ -8,6 +8,7 @@ import {
   addInternalNote,
   retryEmailForBookingOrJob,
   updateAttendeeName,
+  deleteRegistrations,
 } from "@/lib/services/registration-workflow";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
@@ -271,5 +272,39 @@ export async function PATCH(
     return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500, headers: NO_STORE_HEADERS });
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAdminContext(request);
+  if (!auth.ok) return auth.response;
+
+  const { id } = await params;
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Database not configured." }, { status: 500 });
+  }
+
+  try {
+    const res = await deleteRegistrations({
+      bookingIds: [id],
+      admin: {
+        adminId: auth.ctx.adminId,
+        username: auth.ctx.username,
+        role: auth.ctx.role,
+        ipAddress: auth.ctx.ipAddress,
+      },
+    });
+    return NextResponse.json(res, {
+      status: res.success ? 200 : 404,
+      headers: NO_STORE_HEADERS,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "Failed to delete attendee." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
