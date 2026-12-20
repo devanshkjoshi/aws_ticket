@@ -28,11 +28,19 @@ import { createLocalDbClient } from "../lib/local-db/client";
 import { extractRegistrationFields } from "../lib/services/registration-ingest";
 import { suggestColumnMapping, generateCsvTemplateString } from "../lib/services/csv-import";
 import { parseExcelBufferToCsv, generateExcelTemplateBuffer } from "../lib/services/excel-parser";
-import { signAdminSession, getAdminSession, validateCredentials, ADMIN_COOKIE_NAME } from "../lib/admin/auth";
+import {
+  signAdminSession,
+  getAdminSession,
+  validateCredentials,
+  signScannerQuickLoginToken,
+  verifyScannerQuickLoginToken,
+  ADMIN_COOKIE_NAME,
+} from "../lib/admin/auth";
 import { POST as verifyEntryRoute } from "../app/api/pass/verify-entry/route";
 import { encryptSecret, decryptSecret } from "../lib/security/crypto";
 import { sanitizePostgrestValue } from "../lib/security/postgrest";
 import { generateQrToken } from "../lib/qr/generate-qr";
+import { generateBrandedScannerQrPng } from "../lib/qr/generate-scanner-qr";
 import { buildOpaqueQrPayload } from "../lib/qr/payload";
 import { generatePassPdf } from "../lib/pdf/generate-pass-pdf";
 import { generateCertificatePdf } from "../lib/pdf/generate-certificate-pdf";
@@ -442,6 +450,27 @@ describe("Admin RBAC Session & Non-Guessable Ticket PDF Generation", () => {
       if (prevAdminPass !== undefined) process.env.ADMIN_PASSWORD = prevAdminPass;
       if (prevScannerPass !== undefined) process.env.SCANNER_PASSWORD = prevScannerPass;
     }
+
+    // Signed scanner quick-login token stays strictly locked to scanner role & rejects admin session swap
+    const quick = await signScannerQuickLoginToken({
+      username: "gate_vol_1",
+      adminId: "00000000-0000-0000-0000-000000000099",
+      expiresInHours: 12,
+    });
+    const verifiedQuick = await verifyScannerQuickLoginToken(quick.token);
+    assert.ok(verifiedQuick);
+    assert.equal(verifiedQuick.username, "gate_vol_1");
+    assert.equal(verifiedQuick.role, "scanner");
+    assert.equal(verifiedQuick.purpose, "scanner_quick_login");
+    assert.equal(await verifyScannerQuickLoginToken(token), null);
+    assert.equal(await verifyScannerQuickLoginToken(quick.token.slice(0, -4) + "ZZZZ"), null);
+
+    const qrPng = await generateBrandedScannerQrPng({
+      quickLoginUrl: `https://tempdemodevansh.vercel.app/api/admin/auth/scanner-link?token=${quick.token}`,
+      usernameLabel: "gate_vol_1",
+    });
+    assert.ok(Buffer.isBuffer(qrPng) && qrPng.length > 5000);
+    assert.equal(qrPng.subarray(1, 4).toString("ascii"), "PNG");
   });
 
   it("encrypts and decrypts secrets with AES-256-GCM and sanitizes PostgREST filter values", () => {

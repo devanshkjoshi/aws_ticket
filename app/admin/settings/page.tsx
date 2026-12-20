@@ -32,6 +32,9 @@ import {
   Globe,
   Layers,
   Database,
+  QrCode,
+  Copy,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { BannerUploadField } from "@/components/admin/BannerUploadField";
@@ -79,6 +82,17 @@ export default function AdminSettingsPage() {
   const [resetModalUser, setResetModalUser] = useState<{ id: string; username: string } | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [isResettingPassword, setIsResettingPassword] = useState(false);
+
+  // Scanner Quick-Login QR & Direct Link Modal State
+  const [qrModalUser, setQrModalUser] = useState<{ id: string; username: string; name: string } | null>(null);
+  const [qrExpiresHours, setQrExpiresHours] = useState<number>(24);
+  const [qrGenerating, setQrGenerating] = useState(false);
+  const [qrResult, setQrResult] = useState<{
+    quickLoginUrl: string;
+    qrDataUrl: string;
+    expiresAtIso: string;
+  } | null>(null);
+  const [qrCopied, setQrCopied] = useState(false);
 
   // Global Website & Chapter Settings State
   const [siteConfig, setSiteConfig] = useState({
@@ -253,6 +267,45 @@ export default function AdminSettingsPage() {
       }
     } catch {
       alert("Error changing status");
+    }
+  };
+
+  const generateScannerQuickLink = async (
+    target: { id: string; username: string; name: string },
+    hours: number
+  ) => {
+    setQrModalUser(target);
+    setQrExpiresHours(hours);
+    setQrGenerating(true);
+    setQrCopied(false);
+    try {
+      const res = await fetch("/api/admin/auth/scanner-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: target.id,
+          username: target.username,
+          expiresInHours: hours,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.quickLoginUrl) {
+        throw new Error(data.error || "Failed to generate quick-login link.");
+      }
+      setQrResult({
+        quickLoginUrl: data.quickLoginUrl,
+        qrDataUrl: data.qrDataUrl,
+        expiresAtIso: data.expiresAtIso,
+      });
+    } catch (err: any) {
+      setQrModalUser(null);
+      setQrResult(null);
+      setUserActionMsg({
+        type: "error",
+        text: err?.message || "Failed to generate scanner quick-login QR.",
+      });
+    } finally {
+      setQrGenerating(false);
     }
   };
 
@@ -762,6 +815,22 @@ export default function AdminSettingsPage() {
                       </td>
                       <td className="py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {u.role === "scanner" && u.is_active && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                generateScannerQuickLink(
+                                  { id: u.id, username: u.username, name: u.name },
+                                  24
+                                )
+                              }
+                              title="Generate 1-Scan Quick-Login QR & Direct Link"
+                              className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1 text-[11px] font-bold"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Quick-Login QR</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setResetModalUser({ id: u.id, username: u.username })}
@@ -1336,6 +1405,115 @@ export default function AdminSettingsPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {qrModalUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setQrModalUser(null)}
+        >
+          <div
+            className="w-full max-w-md bg-bg-surface border border-border-strong rounded-card-lg p-6 shadow-elevated space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-emerald-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-content-primary">
+                    1-Scan Scanner Quick-Login QR &amp; Link
+                  </h3>
+                  <p className="text-[11px] text-content-muted">
+                    Volunteer account: <strong>{qrModalUser.username}</strong> (Gate Scanner Only)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalUser(null)}
+                className="p-1 text-content-muted hover:text-content-primary rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label className="font-semibold text-content-secondary">Link Validity Window:</label>
+              <select
+                value={qrExpiresHours}
+                disabled={qrGenerating}
+                onChange={(e) =>
+                  generateScannerQuickLink(qrModalUser, Number(e.target.value))
+                }
+                className="px-2.5 py-1.5 rounded-input bg-white border border-border-default font-semibold text-xs"
+              >
+                <option value={12}>12 Hours (Half Day)</option>
+                <option value={24}>24 Hours (Event Day)</option>
+                <option value={72}>3 Days</option>
+                <option value={168}>7 Days (Max)</option>
+              </select>
+            </div>
+
+            {qrGenerating ? (
+              <div className="h-72 flex flex-col items-center justify-center gap-2 bg-bg-elevated rounded-xl border border-border-subtle text-xs text-content-muted">
+                <Loader2 className="w-6 h-6 animate-spin text-accent-primary" />
+                <span>Generating signed quick-login QR...</span>
+              </div>
+            ) : qrResult ? (
+              <>
+                <div className="bg-slate-100 rounded-xl p-3 border border-border-subtle flex justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrResult.qrDataUrl}
+                    alt={`Quick-Login QR for ${qrModalUser.username}`}
+                    className="w-64 h-auto rounded-lg shadow-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  <label className="block text-[11px] font-bold text-content-secondary">
+                    Direct 1-Tap Auto-Login Link (no password typing needed):
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={qrResult.quickLoginUrl}
+                      onFocus={(e) => e.target.select()}
+                      className="flex-1 px-2.5 py-2 rounded-input bg-bg-elevated border border-border-default font-mono text-[11px] text-content-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(qrResult.quickLoginUrl);
+                        setQrCopied(true);
+                        setTimeout(() => setQrCopied(false), 2500);
+                      }}
+                      className="px-3 py-2 rounded-input bg-content-primary text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                    >
+                      {qrCopied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{qrCopied ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                  <p className="text-[10.5px] text-content-muted">
+                    Expires: {new Date(qrResult.expiresAtIso).toLocaleString()} · Locked strictly to <code>scanner</code> role · Deactivating this user immediately revokes all their QR links.
+                  </p>
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-border-subtle">
+                  <a
+                    href={qrResult.qrDataUrl}
+                    download={`AWS-SBG-Scanner-QR-${qrModalUser.username}.png`}
+                    className="px-4 py-2 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Branded QR PNG</span>
+                  </a>
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       )}

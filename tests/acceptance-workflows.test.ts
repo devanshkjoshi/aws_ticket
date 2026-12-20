@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
 
 import { GET as getRegistrations, DELETE as deleteRegistrationsRoute } from "../app/api/admin/registrations/route";
 import { PATCH as patchRegistrationById, DELETE as deleteRegistrationById } from "../app/api/admin/registrations/[id]/route";
@@ -18,6 +19,7 @@ import { GET as getEmailSettings, POST as postEmailSettings } from "../app/api/a
 import { POST as postEmailTest } from "../app/api/admin/email/test/route";
 import { GET as getSalesReport, PATCH as patchSalesReport } from "../app/api/admin/reports/sales/route";
 import { GET as getAdminUsers, POST as postAdminUsers } from "../app/api/admin/users/route";
+import { POST as postScannerQuickLink } from "../app/api/admin/auth/scanner-link/route";
 import { GET as getCoupons } from "../app/api/admin/coupons/route";
 import { GET as getAdminEvents } from "../app/api/admin/events/route";
 import { GET as getAdminEvent } from "../app/api/admin/event/route";
@@ -128,6 +130,13 @@ describe("Admin API Security & RBAC Guards", () => {
           new Request("http://localhost:3000/api/admin/email/test", {
             method: "POST",
             body: JSON.stringify({}),
+          })
+        ),
+      () =>
+        postScannerQuickLink(
+          new NextRequest("http://localhost:3000/api/admin/auth/scanner-link", {
+            method: "POST",
+            body: JSON.stringify({ username: "scanner" }),
           })
         ),
       () => getSalesReport(new Request("http://localhost:3000/api/admin/reports/sales")),

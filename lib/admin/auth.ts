@@ -12,6 +12,15 @@ export interface AdminSession {
   exp: number;
 }
 
+export interface ScannerQuickLoginPayload {
+  purpose: "scanner_quick_login";
+  adminId?: string | null;
+  username: string;
+  role: "scanner";
+  iat: number;
+  exp: number;
+}
+
 let ephemeralNonProdSecret: string | null = null;
 
 function getSecretKey(): string {
@@ -33,82 +42,120 @@ function getSecretKey(): string {
   return ephemeralNonProdSecret;
 }
 
+async function importHmacKey(usage: "sign" | "verify") {
+  const encoder = new TextEncoder();
+  return await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(getSecretKey()),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    [usage]
+  );
+}
+
+async function signHmacPayload(payload: object): Promise<string> {
+  const payloadBase64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const key = await importHmacKey("sign");
+  const signatureBuffer = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(payloadBase64)
+  );
+  const signatureBase64 = Buffer.from(signatureBuffer).toString("base64url");
+  return `${payloadBase64}.${signatureBase64}`;
+}
+
+async function verifyHmacPayload<T extends { exp?: number }>(
+  token: string | undefined | null
+): Promise<T | null> {
+  if (!token || typeof token !== "string" || !token.includes(".")) {
+    return null;
+  }
+  try {
+    const [payloadBase64, signatureBase64] = token.split(".");
+    if (!payloadBase64 || !signatureBase64) return null;
+
+    const key = await importHmacKey("verify");
+    const signatureBytes = Buffer.from(signatureBase64, "base64url");
+    const isValid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      signatureBytes,
+      new TextEncoder().encode(payloadBase64)
+    );
+    if (!isValid) return null;
+
+    const payload: T = JSON.parse(Buffer.from(payloadBase64, "base64url").toString("utf-8"));
+    if (!payload || !payload.exp || Date.now() > payload.exp) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 // Cryptographic HMAC token with role payload using Web Crypto API
 export async function signAdminSession(
   username: string,
   role: AdminRole,
-  adminId?: string | null
+  adminId?: string | null,
+  ttlMs = 7 * 24 * 60 * 60 * 1000
 ): Promise<string> {
   const payload: AdminSession = {
     adminId: adminId || null,
     username,
     role,
     iat: Date.now(),
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
+    exp: Date.now() + ttlMs,
   };
-
-  const payloadBase64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const secret = getSecretKey();
-
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-
-  const signatureBuffer = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(payloadBase64)
-  );
-
-  const signatureBase64 = Buffer.from(signatureBuffer).toString("base64url");
-  return `${payloadBase64}.${signatureBase64}`;
+  return await signHmacPayload(payload);
 }
 
 export async function getAdminSession(token: string | undefined | null): Promise<AdminSession | null> {
-  if (!token || typeof token !== "string" || !token.includes(".")) {
+  return await verifyHmacPayload<AdminSession>(token);
+}
+
+/**
+ * Generates a signed, expiring quick-login token strictly locked to the `scanner` role.
+ */
+export async function signScannerQuickLoginToken(params: {
+  username: string;
+  adminId?: string | null;
+  expiresInHours?: number;
+}): Promise<{ token: string; expiresAtIso: string }> {
+  const clampedHours = Math.min(168, Math.max(1, Math.round(Number(params.expiresInHours) || 24)));
+  const exp = Date.now() + clampedHours * 60 * 60 * 1000;
+  const payload: ScannerQuickLoginPayload = {
+    purpose: "scanner_quick_login",
+    adminId: params.adminId || null,
+    username: params.username.trim(),
+    role: "scanner",
+    iat: Date.now(),
+    exp,
+  };
+  return {
+    token: await signHmacPayload(payload),
+    expiresAtIso: new Date(exp).toISOString(),
+  };
+}
+
+/**
+ * Verifies a scanner quick-login token and ensures it cannot escalate privileges.
+ */
+export async function verifyScannerQuickLoginToken(
+  token: string | undefined | null
+): Promise<ScannerQuickLoginPayload | null> {
+  const payload = await verifyHmacPayload<ScannerQuickLoginPayload>(token);
+  if (
+    !payload ||
+    payload.purpose !== "scanner_quick_login" ||
+    payload.role !== "scanner" ||
+    !payload.username
+  ) {
     return null;
   }
-
-  try {
-    const [payloadBase64, signatureBase64] = token.split(".");
-    if (!payloadBase64 || !signatureBase64) return null;
-
-    const secret = getSecretKey();
-    const encoder = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["verify"]
-    );
-
-    const signatureBytes = Buffer.from(signatureBase64, "base64url");
-    const isValid = await crypto.subtle.verify(
-      "HMAC",
-      key,
-      signatureBytes,
-      encoder.encode(payloadBase64)
-    );
-
-    if (!isValid) return null;
-
-    const payloadJson = Buffer.from(payloadBase64, "base64url").toString("utf-8");
-    const payload: AdminSession = JSON.parse(payloadJson);
-
-    if (!payload || !payload.exp || Date.now() > payload.exp) {
-      return null;
-    }
-
-    return payload;
-  } catch {
-    return null;
-  }
+  return payload;
 }
 
 import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin";
