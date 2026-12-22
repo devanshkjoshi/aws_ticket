@@ -39,7 +39,7 @@ const INITIAL_FORM = {
   name: "",
   subject: "Your Registration is Confirmed – {{event_name}}",
   bodyText:
-    "Hello {{attendee_name}},\n\nYour payment has been successfully verified!\n\nYour registration for {{event_name}} is confirmed.\n\nYour digital event ticket is attached to this email.\n\nRegistration ID: {{registration_id}}\nTicket ID: {{ticket_id}}\nPass Category: {{pass_category}}\nEvent Date: {{event_date}}\nVenue: {{event_venue}}\n\nPlease carry your digital ticket for entry verification.\n\nRegards,\nAWS Student Builder Group – LJIET",
+    "Hello {{attendee_name}},\n\nYour seat for {{event_name}} is confirmed.\n\nYour digital event ticket is attached to this email.\n\nRegistration ID: {{registration_id}}\nTicket ID: {{ticket_id}}\nPass Category: {{pass_category}}\nEvent Date: {{event_date}}\nVenue: {{event_venue}}\n\nPlease carry your digital ticket for entry verification.\n\nRegards,\nAWS Student Builder Group – LJIET",
   bodyHtml: "",
   isDefault: false,
 };

@@ -576,8 +576,9 @@ export class SmtpEmailProvider implements EmailProvider {
       return { success: false, error: error || "SMTP credentials not configured." };
     }
 
-    const subject = "AWS Student Builder Group LJIET — SMTP Connection Test";
-    const htmlContent = generateTestEmailHtml();
+    const subject = "AWS Student Builder Group LJIET — Email Setup Check";
+    const activeTheme = await getActiveEmailTheme();
+    const htmlContent = generateTestEmailHtml(activeTheme);
 
     try {
       const info = await transporter.sendMail(

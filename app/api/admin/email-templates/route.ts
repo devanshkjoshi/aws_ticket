@@ -127,7 +127,7 @@ export async function POST(request: Request) {
           ? "Payment Verification Failed"
           : body.templateKey === "CLARIFICATION_REQUEST"
             ? "Clarification Requested"
-            : themeToUse.defaultBadgeText || "✓ PAYMENT VERIFIED · TICKET CONFIRMED";
+            : themeToUse.defaultBadgeText || "Registration Confirmed";
 
       const isTestSend = body.action === "send_test_preview";
       const previewOrigin = isTestSend ? resolveAppBaseUrl(request) : undefined;
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
         bodyText: body.bodyText || DEFAULT_TICKET_CONFIRMATION_TEMPLATE.body_text,
         bodyHtml: body.bodyHtml || null,
         variables: {
-          event_name: body.eventName || "Netflix N Build — Serverless Streaming on AWS",
+          event_name: body.eventName || "CloudCraft – AWS Hands-On Workshop",
           attendee_name: "Devansh Joshi",
           registration_id: "REG26-ESWP7W",
           ticket_id: "AWS26-L7P8C2",
@@ -164,7 +164,7 @@ export async function POST(request: Request) {
         }
         const emailRes = await getEmailProvider().sendTemplatedEmail({
           toEmail,
-          subject: `[Test Preview] ${rendered.subject}`,
+          subject: rendered.subject,
           text: rendered.text,
           html: rendered.html,
         });

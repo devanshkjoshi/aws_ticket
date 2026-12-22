@@ -243,23 +243,24 @@ export function generatePasswordResetEmailHtml(toEmail: string, resetUrl: string
   });
 }
 
-export function generateTestEmailHtml(): string {
+export function generateTestEmailHtml(theme?: Partial<EmailThemeConfig> | null): string {
   const bodyHtml = `
     <p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 14px 0;">
-      Your organizer SMTP email integration for <strong>AWS Student Builder Group (LJIET Chapter)</strong> is live and delivering properly.
+      Your organizer email integration for <strong>AWS Student Builder Group (LJIET Chapter)</strong> is connected and working.
     </p>
-    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px;font-size:12px;color:#475569;">
-      Timestamp: <strong>${new Date().toISOString()}</strong>
-    </div>
+    <p style="font-size:12px;color:#64748B;margin:0;">
+      Sent at: ${new Date().toISOString()}
+    </p>
   `;
 
   return wrapEmailShell({
-    title: "AWS SBG LJIET — SMTP Test Successful",
-    heading: "SMTP Connection Verified",
-    subheading: "Email Delivery Diagnostic",
-    badgeText: "✓ Connected",
+    title: "AWS SBG LJIET — Email Connection Check",
+    heading: "Email Connection Working",
+    subheading: "Organizer Mail Setup",
+    badgeText: "Connected",
     badgeStyle: "success",
     bodyHtml,
+    theme,
   });
 }
 

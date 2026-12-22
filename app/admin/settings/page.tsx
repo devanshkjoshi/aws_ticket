@@ -996,9 +996,30 @@ export default function AdminSettingsPage() {
                   type="email"
                   value={settings.from_email}
                   onChange={(e) => setSettings({ ...settings, from_email: e.target.value })}
-                  placeholder="awscommunity@cloudbuilders.in"
+                  placeholder="Match SMTP Username for Gmail"
                   className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary focus:outline-none focus:border-accent-primary"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-content-secondary mb-1">
+                  Reply-To Email (Optional — leave blank to match From Email)
+                </label>
+                <input
+                  type="email"
+                  value={settings.reply_to}
+                  onChange={(e) => setSettings({ ...settings, reply_to: e.target.value })}
+                  placeholder="Leave blank unless replies must go to a different inbox"
+                  className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary focus:outline-none focus:border-accent-primary"
+                />
+                {settings.reply_to &&
+                  settings.username &&
+                  settings.reply_to.trim().toLowerCase() !== settings.username.trim().toLowerCase() &&
+                  (settings.host || "").toLowerCase().includes("gmail") && (
+                    <span className="text-[11px] text-amber-700 font-semibold mt-1 block">
+                      Warning: Reply-To ({settings.reply_to}) differs from your Gmail SMTP Username ({settings.username}). Clear Reply-To and save to avoid lookalike Spam flags.
+                    </span>
+                  )}
               </div>
             </div>
 

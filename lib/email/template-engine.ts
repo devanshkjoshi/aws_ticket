@@ -30,9 +30,7 @@ export const DEFAULT_TICKET_CONFIRMATION_TEMPLATE = {
   body_text: [
     "Hello {{attendee_name}},",
     "",
-    "Your payment has been successfully verified!",
-    "",
-    "Your registration for {{event_name}} is confirmed.",
+    "Your seat for {{event_name}} is confirmed.",
     "",
     "Your digital event ticket is attached to this email.",
     "",
