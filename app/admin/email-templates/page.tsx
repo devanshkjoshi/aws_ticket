@@ -347,7 +347,7 @@ export default function EmailTemplatesPage() {
               <div>
                 <h2 className="text-sm font-black text-content-primary">Global Mail Theme Studio</h2>
                 <p className="text-[11px] text-content-muted">
-                  Applies to Ticket Confirmations, Rejections, Clarifications &amp; Post-Event emails.
+                  Applies to Ticket Confirmations, Rejections, Clarifications &amp; Post-Event emails. Tip: Choose <strong>Normal Text Mail</strong> below for higher Primary Inbox placement over Gmail SMTP.
                 </p>
               </div>
               <button

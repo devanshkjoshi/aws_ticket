@@ -18,7 +18,11 @@ import {
   extractTemplateMailMode,
 } from "../lib/email/template-engine";
 import { EMAIL_THEME_PRESETS } from "../lib/email/theme";
-import { sanitizeDisplayName, buildAlignedFromHeader } from "../lib/email/smtp";
+import {
+  sanitizeDisplayName,
+  buildAlignedFromHeader,
+  isConsumerWebmailHost,
+} from "../lib/email/smtp";
 import {
   generateGoogleAppsScriptSnippet,
   generateGoogleSheetAppsScriptSnippet,
@@ -404,6 +408,18 @@ describe("Email Template Engine & Exponential Backoff", () => {
     assert.equal(aligned.fromEmail, "sender@gmail.com");
     assert.equal(aligned.replyToEmail, "aws.sbg.ljiet@gmail.com");
     assert.ok(aligned.fromHeader.includes("AWS Student Builder Group - LJIET"));
+
+    assert.equal(isConsumerWebmailHost("smtp.gmail.com"), true);
+    assert.equal(isConsumerWebmailHost("email-smtp.ap-south-1.amazonaws.com"), false);
+    const alignedNoReplyTo = buildAlignedFromHeader({
+      host: "smtp.gmail.com",
+      smtpUser: "sender@gmail.com",
+      requestedFromEmail: "other@gmail.com",
+      requestedFromName: "AWS Student Builder Group",
+    });
+    assert.equal(alignedNoReplyTo.fromEmail, "sender@gmail.com");
+    assert.equal(alignedNoReplyTo.replyToEmail, "sender@gmail.com");
+
     assert.equal(htmlToPlainText("<p>Hello <strong>Riya</strong></p>"), "Hello Riya");
   });
 

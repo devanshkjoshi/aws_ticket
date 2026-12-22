@@ -906,6 +906,15 @@ export default function AdminSettingsPage() {
             </div>
           )}
 
+          {(settings.host || "").toLowerCase().includes("gmail") && (
+            <div className="mb-5 p-3.5 rounded-input bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <div className="font-bold">Bulk Deliverability Note (Gmail SMTP):</div>
+              <p className="text-[11px] leading-relaxed">
+                Bulk emails sent from cloud servers through personal Gmail App Passwords are often placed in <strong>Spam</strong> by recipient filters. The system now throttles Gmail batches sequentially (1 socket + spacing), and switching <strong>Mail Style</strong> to <em>Normal Text Mail</em> helps. For reliable <strong>Primary Inbox</strong> delivery at scale, use a dedicated domain-authenticated SMTP relay (<strong>Resend</strong> <code className="font-mono">smtp.resend.com</code>, <strong>Amazon SES</strong>, or <strong>Brevo</strong>) with SPF, DKIM, and DMARC configured on your own domain.
+              </p>
+            </div>
+          )}
+
           <form onSubmit={handleSaveSettings} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>

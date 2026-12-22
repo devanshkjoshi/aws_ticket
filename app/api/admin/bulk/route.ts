@@ -3,11 +3,13 @@ import { createAdminClient, isSupabaseConfigured } from "@/utils/supabase/admin"
 import { requireAdminContext } from "@/lib/admin/session";
 import { createBulkBatch, executeBulkBatch, type BulkBatchType } from "@/lib/services/bulk-processor";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
+import { isConsumerWebmailHost } from "@/lib/email/smtp";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const SAFE_BULK_BATCH_LIMIT = 100;
+const TRANSACTIONAL_BULK_LIMIT = 100;
+const CONSUMER_SMTP_BULK_LIMIT = 35;
 
 function resolveBaseUrl(request: Request): string {
   const origin = request.headers.get("origin");
@@ -81,6 +83,22 @@ export async function POST(request: Request) {
     } = body;
 
     const supabase = createAdminClient();
+
+    // Detect active SMTP host so consumer Gmail/Outlook sends aren't blasted across 5 parallel sockets
+    let activeSmtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
+    try {
+      const { data: emailCfg } = await supabase
+        .from("email_settings")
+        .select("host")
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+      if (emailCfg?.host) activeSmtpHost = emailCfg.host;
+    } catch {}
+
+    const consumerSmtp = isConsumerWebmailHost(activeSmtpHost);
+    const batchLimit = consumerSmtp ? CONSUMER_SMTP_BULK_LIMIT : TRANSACTIONAL_BULK_LIMIT;
+
     let targetIds: string[] = Array.isArray(bookingIds) ? [...new Set(bookingIds.filter(Boolean))] : [];
 
     if (selectAllEligible) {
@@ -95,12 +113,12 @@ export async function POST(request: Request) {
         q = q.eq("payment_status", "VERIFIED").eq("email_status", "FAILED");
       }
 
-      const { data: rows } = await q.limit(SAFE_BULK_BATCH_LIMIT);
+      const { data: rows } = await q.limit(batchLimit);
       targetIds = (rows || []).map((r) => r.id);
     }
 
-    if (targetIds.length > SAFE_BULK_BATCH_LIMIT) {
-      targetIds = targetIds.slice(0, SAFE_BULK_BATCH_LIMIT);
+    if (targetIds.length > batchLimit) {
+      targetIds = targetIds.slice(0, batchLimit);
     }
 
     if (targetIds.length === 0) {
@@ -121,8 +139,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unsupported bulk action." }, { status: 400 });
     }
 
-    // Read configurable concurrency
-    let concurrency = 5;
+    // Keep consumer webmail paced sequentially (1 socket + jitter) to reduce Spam folder triggers
+    let concurrency = consumerSmtp ? 1 : 5;
+    const paceDelayMs = consumerSmtp ? 650 : 0;
     try {
       const { data: policy } = await supabase
         .from("app_settings")
@@ -130,7 +149,8 @@ export async function POST(request: Request) {
         .eq("key", "email_retry_policy")
         .maybeSingle();
       if (policy?.value_json?.bulkConcurrency) {
-        concurrency = Math.min(8, Math.max(1, Number(policy.value_json.bulkConcurrency)));
+        const configured = Math.min(8, Math.max(1, Number(policy.value_json.bulkConcurrency)));
+        concurrency = consumerSmtp ? Math.min(2, configured) : configured;
       }
     } catch {}
 
@@ -160,6 +180,7 @@ export async function POST(request: Request) {
         rejectionReason,
         templateId,
         concurrency,
+        paceDelayMs,
       });
     });
 
@@ -169,7 +190,7 @@ export async function POST(request: Request) {
         batchId,
         totalSelected: targetIds.length,
         message:
-          targetIds.length >= SAFE_BULK_BATCH_LIMIT
+          targetIds.length >= batchLimit
             ? `Started background job for ${targetIds.length} registration(s) (safe batch cap). Run again if more remain.`
             : `Started background job for ${targetIds.length} registration(s).`,
       },

@@ -58,6 +58,13 @@ export function sanitizeDisplayName(rawName?: string | null): string {
   return cleaned;
 }
 
+const CONSUMER_WEBMAIL_HOSTS = ["gmail", "googlemail", "outlook", "office365", "yahoo"];
+
+export function isConsumerWebmailHost(host?: string | null): boolean {
+  const hostLower = (host || "").trim().toLowerCase();
+  return CONSUMER_WEBMAIL_HOSTS.some((token) => hostLower.includes(token));
+}
+
 /**
  * Ensures SPF/DKIM alignment for Gmail/consumer SMTP where arbitrary From addresses fail DMARC.
  */
@@ -68,15 +75,9 @@ export function buildAlignedFromHeader(params: {
   requestedFromName?: string | null;
   replyTo?: string | null;
 }): { fromHeader: string; fromEmail: string; replyToEmail: string } {
-  const hostLower = (params.host || "").toLowerCase();
   const userEmail = (params.smtpUser || "").trim();
   const reqEmail = (params.requestedFromEmail || "").trim();
-  const isHostedPersonalSmtp =
-    hostLower.includes("gmail") ||
-    hostLower.includes("googlemail") ||
-    hostLower.includes("outlook") ||
-    hostLower.includes("office365") ||
-    hostLower.includes("yahoo");
+  const isHostedPersonalSmtp = isConsumerWebmailHost(params.host);
 
   const fromEmail =
     isHostedPersonalSmtp && userEmail.includes("@")
@@ -84,7 +85,8 @@ export function buildAlignedFromHeader(params: {
       : reqEmail || userEmail;
 
   const displayName = sanitizeDisplayName(params.requestedFromName);
-  const safeReplyTo = (params.replyTo || reqEmail || userEmail || fromEmail).trim();
+  const explicitReplyTo = (params.replyTo || "").trim();
+  const safeReplyTo = explicitReplyTo || fromEmail;
 
   return {
     fromHeader: `"${displayName.replace(/"/g, "")}" <${fromEmail}>`,
@@ -181,10 +183,14 @@ export class SmtpEmailProvider implements EmailProvider {
       } catch {}
     }
 
+    const consumerSmtp = isConsumerWebmailHost(config.host);
+
     const transporter = nodemailer.createTransport({
       pool: true,
-      maxConnections: 5,
+      // Consumer Gmail/Outlook relays flag 5-socket parallel bursts as automated spam
+      maxConnections: consumerSmtp ? 1 : 5,
       maxMessages: 100,
+      ...(consumerSmtp ? { rateDelta: 1000, rateLimit: 1 } : {}),
       connectionTimeout: 8000,
       greetingTimeout: 8000,
       socketTimeout: 15000,
@@ -216,18 +222,19 @@ export class SmtpEmailProvider implements EmailProvider {
   ) {
     const senderDomain = config.fromEmail.split("@")[1] || "ljiet.edu.in";
     const cleanText = opts.text && opts.text.trim() ? opts.text : htmlToPlainText(opts.html);
+    const consumerSmtp = isConsumerWebmailHost(config.host);
 
     return {
       from: config.from,
-      replyTo: config.replyTo,
+      ...(config.replyTo && config.replyTo.toLowerCase() !== config.fromEmail.toLowerCase()
+        ? { replyTo: config.replyTo }
+        : {}),
       to: opts.to,
       subject: opts.subject.replace(/[\[\]🎉✓★✨🔥]+/g, "").trim(),
       text: cleanText,
       html: opts.html,
-      messageId: `<${crypto.randomUUID()}@${senderDomain}>`,
-      headers: {
-        "X-Auto-Response-Suppress": "OOF, AutoReply",
-      },
+      // Let Gmail/Outlook assign its native DKIM-bound Message-ID instead of a synthetic one
+      ...(consumerSmtp ? {} : { messageId: `<${crypto.randomUUID()}@${senderDomain}>` }),
       envelope: config.fromEmail
         ? {
             from: config.fromEmail,

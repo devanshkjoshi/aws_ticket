@@ -53,7 +53,7 @@ export const DEFAULT_EMAIL_THEME: EmailThemeConfig = {
   bodyTextColor: "#334155",
   mutedTextColor: "#64748B",
   showStatusBadge: true,
-  defaultBadgeText: "✓ PAYMENT VERIFIED · TICKET CONFIRMED",
+  defaultBadgeText: "Registration Confirmed",
   showTicketBox: true,
   ticketBoxStyle: "dark-card",
   ticketBoxLabel: "DIGITAL TICKET ID",

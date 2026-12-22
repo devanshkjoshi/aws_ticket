@@ -226,7 +226,7 @@ async function dispatchVerifiedTicketEmail(params: {
       bodyText: template.body_text,
       bodyHtml: template.body_html,
       variables,
-      badgeText: activeTheme.defaultBadgeText || "✓ PAYMENT VERIFIED · TICKET CONFIRMED",
+      badgeText: activeTheme.defaultBadgeText || "Registration Confirmed",
       badgeStyle: "success",
       theme: activeTheme,
       baseAppUrl,

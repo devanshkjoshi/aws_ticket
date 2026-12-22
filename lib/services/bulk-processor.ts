@@ -63,6 +63,7 @@ export async function executeBulkBatch(params: {
   rejectionReason?: string;
   templateId?: string | null;
   concurrency?: number;
+  paceDelayMs?: number;
 }): Promise<{
   totalSelected: number;
   verifiedCount: number;
@@ -81,6 +82,7 @@ export async function executeBulkBatch(params: {
     rejectionReason,
     templateId,
     concurrency = 5,
+    paceDelayMs = 0,
   } = params;
 
   const supabase = createAdminClient();
@@ -165,6 +167,10 @@ export async function executeBulkBatch(params: {
     processedSoFar++;
     if (processedSoFar % 2 === 0 || processedSoFar === bookingIds.length) {
       await syncBatchProgress();
+    }
+    if (paceDelayMs > 0 && batchType !== "BULK_REJECT" && processedSoFar < bookingIds.length) {
+      const jitter = Math.floor(Math.random() * 250);
+      await new Promise((resolve) => setTimeout(resolve, paceDelayMs + jitter));
     }
   });
 
