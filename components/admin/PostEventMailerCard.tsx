@@ -14,6 +14,12 @@ import {
   Users,
 } from "lucide-react";
 import type { CertificateTemplateConfig } from "@/lib/pdf/certificate-types";
+import { formatDripCountdown } from "@/lib/email/drip-scheduler";
+import {
+  DripPacingControls,
+  DripQueueStatusBanner,
+  useDripQueue,
+} from "./DripQueueBar";
 
 export interface CheckedInPreviewAttendee {
   bookingId: string;
@@ -69,6 +75,9 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   const [entryFilter, setEntryFilter] = useState<"all" | "entered" | "not_entered">("all");
   const [sendingRowId, setSendingRowId] = useState<string | null>(null);
   const [sentRowIds, setSentRowIds] = useState<Record<string, boolean>>({});
+  const [dripDelaySec, setDripDelaySec] = useState<number>(0);
+  const [dripJitter, setDripJitter] = useState<boolean>(true);
+  const dripQueue = useDripQueue();
   const [attachCertificatePdf, setAttachCertificatePdf] = useState<boolean>(
     defaultAttachCertificatePdf
   );
@@ -253,13 +262,9 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     }
   };
 
-  const handleSendSingleAttendee = async (attendee: CheckedInPreviewAttendee) => {
-    if (!eventId || eventId === "DEFAULT") {
-      reportFeedback({ type: "error", text: "Select a specific event first." });
-      return;
-    }
-    setSendingRowId(attendee.bookingId);
-    reportFeedback(null);
+  const dispatchSingleAttendee = async (
+    bookingId: string
+  ): Promise<{ ok: boolean; message?: string; error?: string }> => {
     try {
       const res = await fetch("/api/admin/reminders", {
         method: "POST",
@@ -268,7 +273,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
           type: "post_event_mailer",
           eventId,
           audience: "selective",
-          selectedBookingIds: [attendee.bookingId],
+          selectedBookingIds: [bookingId],
           subject,
           bodyText: body,
           feedbackUrl: feedbackUrl.trim(),
@@ -280,10 +285,34 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       });
       const data = await res.json();
       if (!res.ok || data.sentCount === 0) {
-        throw new Error(data.error || data.message || `Failed to send email to ${attendee.email}.`);
+        return {
+          ok: false,
+          error: data.error || data.message || "Failed to send email.",
+        };
       }
-      setSentRowIds((prev) => ({ ...prev, [attendee.bookingId]: true }));
-      reportFeedback({ type: "success", text: data.message });
+      setSentRowIds((prev) => ({ ...prev, [bookingId]: true }));
+      return { ok: true, message: data.message };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Failed sending email." };
+    }
+  };
+
+  const handleSendSingleAttendee = async (attendee: CheckedInPreviewAttendee) => {
+    if (!eventId || eventId === "DEFAULT") {
+      reportFeedback({ type: "error", text: "Select a specific event first." });
+      return;
+    }
+    setSendingRowId(attendee.bookingId);
+    reportFeedback(null);
+    try {
+      const result = await dispatchSingleAttendee(attendee.bookingId);
+      if (!result.ok) {
+        throw new Error(result.error || `Failed sending email to ${attendee.email}.`);
+      }
+      reportFeedback({
+        type: "success",
+        text: result.message || `Email sent to ${attendee.fullName}.`,
+      });
     } catch (err: any) {
       reportFeedback({
         type: "error",
@@ -303,6 +332,55 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       reportFeedback({
         type: "error",
         text: "Check at least 1 attendee above — or click Send Now beside any attendee for one-by-one mailing.",
+      });
+      return;
+    }
+
+    // Paced Anti-Spam Auto-Drip Queue (1-by-1 with delay + live countdown)
+    if (dripDelaySec > 0) {
+      const pool =
+        audience === "selective"
+          ? allCandidates.filter((a) => selectedSet.has(a.bookingId))
+          : audience === "checked_in"
+            ? allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED")
+            : allCandidates;
+
+      const unsentTargets = pool.filter((a) => !sentRowIds[a.bookingId]);
+      if (unsentTargets.length === 0) {
+        reportFeedback({
+          type: "error",
+          text:
+            pool.length > 0
+              ? "All matching attendees have already been sent in this session."
+              : "No loaded attendees match the selected audience.",
+        });
+        return;
+      }
+
+      if (
+        !window.confirm(
+          `Start Anti-Spam Drip Queue for "${eventTitle}"?\n\nWill send ${unsentTargets.length} email(s) 1-by-1 every ${formatDripCountdown(dripDelaySec)}${dripJitter ? " (+0-3s jitter)" : ""}. Keep this tab open until complete.`
+        )
+      ) {
+        return;
+      }
+
+      reportFeedback(null);
+      await dripQueue.start({
+        targets: unsentTargets.map((a) => ({
+          id: a.bookingId,
+          label: a.fullName,
+          email: a.email,
+        })),
+        delaySeconds: dripDelaySec,
+        jitterEnabled: dripJitter,
+        sendOne: (item) => dispatchSingleAttendee(item.id),
+        onComplete: (summary) => {
+          reportFeedback({
+            type: summary.failedCount > 0 && summary.sentCount === 0 ? "error" : "success",
+            text: `Drip queue ${summary.stoppedEarly ? "stopped" : "completed"}: ${summary.sentCount} delivered, ${summary.failedCount} failed.`,
+          });
+        },
       });
       return;
     }
@@ -377,7 +455,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       : audience === "checked_in"
         ? checkedInCount
         : verifiedCount;
-  const busy = disabled || sendingBatch || sendingTest || Boolean(sendingRowId);
+  const busy = disabled || sendingBatch || sendingTest || Boolean(sendingRowId) || dripQueue.isActive;
 
   return (
     <div className="p-4 sm:p-5 rounded-card bg-emerald-50/50 border border-emerald-200 space-y-4">
@@ -778,6 +856,23 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         )
       )}
 
+      {/* Anti-Spam 1-by-1 Drip Controls & Live Progress Banner */}
+      <DripPacingControls
+        delaySeconds={dripDelaySec}
+        onDelayChange={setDripDelaySec}
+        jitterEnabled={dripJitter}
+        onJitterChange={setDripJitter}
+        disabled={busy}
+      />
+
+      <DripQueueStatusBanner
+        state={dripQueue.state}
+        onPause={dripQueue.pause}
+        onResume={dripQueue.resume}
+        onStop={dripQueue.stop}
+        onDismiss={dripQueue.reset}
+      />
+
       {/* Test Email + Primary Send Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-md">
@@ -813,13 +908,15 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
           <span>
             {sendingBatch
               ? "Dispatching Post-Event Emails..."
-              : `Send to ${targetCount} ${
-                  audience === "selective"
-                    ? "Selected Attendees"
-                    : audience === "checked_in"
-                      ? "Scanned Attendees"
-                      : "Verified Holders"
-                }${attachCertificatePdf ? " + PDF Cert" : ""}`}
+              : dripDelaySec > 0
+                ? `Start Auto-Drip (Every ${formatDripCountdown(dripDelaySec)} · ${targetCount})`
+                : `Send to ${targetCount} ${
+                    audience === "selective"
+                      ? "Selected Attendees"
+                      : audience === "checked_in"
+                        ? "Scanned Attendees"
+                        : "Verified Holders"
+                  }${attachCertificatePdf ? " + PDF Cert" : ""}`}
           </span>
         </button>
       </div>

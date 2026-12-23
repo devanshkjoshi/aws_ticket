@@ -33,6 +33,13 @@ import { TableRowsSkeleton } from "./AdminSkeletons";
 import { MediaLightboxModal } from "./DriveMediaPreview";
 import { InlineAttendeeNameEditor } from "./InlineAttendeeNameEditor";
 import { collectRegistrationMedia, type ResolvedMediaItem } from "@/lib/media/google-drive";
+import { formatDripCountdown } from "@/lib/email/drip-scheduler";
+import {
+  DripPacingControls,
+  DripQueueStatusBanner,
+  useDripQueue,
+  type DripTargetItem,
+} from "./DripQueueBar";
 
 interface RegistrationsWorkspaceProps {
   title: string;
@@ -71,6 +78,9 @@ export function RegistrationsWorkspace({
   const [fastVerifyMode, setFastVerifyMode] = useState<boolean>(bucket === "pending_verification");
   const [photoModal, setPhotoModal] = useState<{ reg: any; items: ResolvedMediaItem[] } | null>(null);
   const [bulkBatchId, setBulkBatchId] = useState<string | null>(null);
+  const [dripDelaySec, setDripDelaySec] = useState<number>(0);
+  const [dripJitter, setDripJitter] = useState<boolean>(true);
+  const dripQueue = useDripQueue();
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Manual Entry Modal
@@ -377,6 +387,52 @@ export function RegistrationsWorkspace({
     }
   };
 
+  const collectDripTargets = async (
+    action: "bulk_verify_send" | "bulk_send_tickets",
+    selectAllEligible: boolean,
+    ids: string[]
+  ): Promise<DripTargetItem[]> => {
+    if (!selectAllEligible) {
+      const idSet = new Set(ids);
+      return rows
+        .filter((r) => idSet.has(r.id))
+        .map((r) => ({ id: r.id, label: r.full_name || r.email, email: r.email }));
+    }
+    const collected: DripTargetItem[] = [];
+    for (let p = 1; p <= 5; p++) {
+      const qs = new URLSearchParams({
+        page: String(p),
+        pageSize: "100",
+        eventId,
+        bucket,
+      });
+      if (action === "bulk_send_tickets") {
+        qs.set("paymentStatus", "VERIFIED");
+      }
+      const res = await fetch(`/api/admin/registrations?${qs.toString()}`, { cache: "no-store" });
+      if (!res.ok) break;
+      const json = await res.json();
+      const pageRows: any[] = json.registrations || [];
+      for (const r of pageRows) {
+        if (
+          action === "bulk_verify_send" &&
+          (r.payment_status === "PENDING_VERIFICATION" ||
+            r.payment_status === "CLARIFICATION_REQUESTED")
+        ) {
+          collected.push({ id: r.id, label: r.full_name || r.email, email: r.email });
+        } else if (
+          action === "bulk_send_tickets" &&
+          r.payment_status === "VERIFIED" &&
+          (r.email_status === "NOT_SENT" || r.email_status === "FAILED")
+        ) {
+          collected.push({ id: r.id, label: r.full_name || r.email, email: r.email });
+        }
+      }
+      if (p >= (json.totalPages || 1)) break;
+    }
+    return collected;
+  };
+
   const triggerBulk = async (
     action: "bulk_verify_send" | "bulk_reject" | "bulk_send_tickets",
     selectAllEligible = false
@@ -384,6 +440,52 @@ export function RegistrationsWorkspace({
     const ids = Array.from(selectedIds);
     if (!selectAllEligible && ids.length === 0) {
       setToast({ type: "error", text: "Select at least one registration first." });
+      return;
+    }
+
+    if (action !== "bulk_reject" && dripDelaySec > 0) {
+      const targets = await collectDripTargets(action, selectAllEligible, ids);
+      if (targets.length === 0) {
+        setToast({ type: "error", text: "No eligible registrations found for drip queue." });
+        return;
+      }
+      if (
+        !window.confirm(
+          `Start Anti-Spam Auto-Drip Queue for ${targets.length} registration(s) (1 email every ${formatDripCountdown(dripDelaySec)}${dripJitter ? " +0-3s jitter" : ""})? Keep this tab open until complete.`
+        )
+      ) {
+        return;
+      }
+      setSelectedIds(new Set());
+      setToast(null);
+      await dripQueue.start({
+        targets,
+        delaySeconds: dripDelaySec,
+        jitterEnabled: dripJitter,
+        sendOne: async (item) => {
+          const res = await fetch(`/api/admin/registrations/${item.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              action === "bulk_verify_send"
+                ? { action: "verify_and_send", backgroundEmail: false }
+                : { action: "resend_email" }
+            ),
+          });
+          const json = await res.json();
+          return {
+            ok: Boolean(res.ok && json.emailSent),
+            error: json.error || json.message || "Email failed",
+          };
+        },
+        onComplete: async (summary) => {
+          setToast({
+            type: summary.failedCount > 0 && summary.sentCount === 0 ? "error" : "success",
+            text: `Auto-Drip ${summary.stoppedEarly ? "stopped" : "completed"}: ${summary.sentCount} ticket email(s) delivered, ${summary.failedCount} failed.`,
+          });
+          await loadData();
+        },
+      });
       return;
     }
 
@@ -623,7 +725,27 @@ export function RegistrationsWorkspace({
 
         {/* Bulk Action Toolbar */}
         {(allowBulkVerify || allowBulkSendTickets || selectedIds.size > 0) && (
-          <div className="pt-2 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-2 border-t border-border-subtle space-y-2.5">
+            {(allowBulkVerify || allowBulkSendTickets) && (
+              <>
+                <DripPacingControls
+                  delaySeconds={dripDelaySec}
+                  onDelayChange={setDripDelaySec}
+                  jitterEnabled={dripJitter}
+                  onJitterChange={setDripJitter}
+                  disabled={dripQueue.isActive}
+                  compact={true}
+                />
+                <DripQueueStatusBanner
+                  state={dripQueue.state}
+                  onPause={dripQueue.pause}
+                  onResume={dripQueue.resume}
+                  onStop={dripQueue.stop}
+                  onDismiss={dripQueue.reset}
+                />
+              </>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs text-content-secondary font-medium">
               <strong>{selectedIds.size}</strong> selected · <span>{total} total matching records</span>
             </div>
@@ -632,24 +754,31 @@ export function RegistrationsWorkspace({
                 <>
                   <button
                     type="button"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || dripQueue.isActive}
                     onClick={() => triggerBulk("bulk_verify_send", false)}
                     className="px-3.5 py-1.5 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Bulk Verify &amp; Send ({selectedIds.size})</span>
+                    <span>
+                      {dripDelaySec > 0
+                        ? `Drip Verify & Send (${selectedIds.size})`
+                        : `Bulk Verify & Send (${selectedIds.size})`}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    disabled={dripQueue.isActive}
                     onClick={() => triggerBulk("bulk_verify_send", true)}
-                    className="px-3.5 py-1.5 rounded-input bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold inline-flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-input bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Verify All Eligible</span>
+                    <span>
+                      {dripDelaySec > 0 ? "Drip Verify All Eligible" : "Verify All Eligible"}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || dripQueue.isActive}
                     onClick={() => triggerBulk("bulk_reject", false)}
                     className="px-3.5 py-1.5 rounded-input bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
@@ -663,27 +792,34 @@ export function RegistrationsWorkspace({
                 <>
                   <button
                     type="button"
-                    disabled={selectedIds.size === 0}
+                    disabled={selectedIds.size === 0 || dripQueue.isActive}
                     onClick={() => triggerBulk("bulk_send_tickets", false)}
                     className="px-3.5 py-1.5 rounded-input bg-accent-secondary text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>Send Selected Tickets ({selectedIds.size})</span>
+                    <span>
+                      {dripDelaySec > 0
+                        ? `Drip Send Selected (${selectedIds.size})`
+                        : `Send Selected Tickets (${selectedIds.size})`}
+                    </span>
                   </button>
                   <button
                     type="button"
+                    disabled={dripQueue.isActive}
                     onClick={() => triggerBulk("bulk_send_tickets", true)}
-                    className="px-3.5 py-1.5 rounded-input bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold inline-flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-input bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send All Unsent Eligible</span>
+                    <span>
+                      {dripDelaySec > 0 ? "Drip Send All Unsent" : "Send All Unsent Eligible"}
+                    </span>
                   </button>
                 </>
               )}
 
               <button
                 type="button"
-                disabled={selectedIds.size === 0}
+                disabled={selectedIds.size === 0 || dripQueue.isActive}
                 onClick={handleBulkDeleteSelected}
                 className="px-3.5 py-1.5 rounded-input bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
                 title="Permanently delete selected attendees"
@@ -691,6 +827,7 @@ export function RegistrationsWorkspace({
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete Selected ({selectedIds.size})</span>
               </button>
+            </div>
             </div>
           </div>
         )}

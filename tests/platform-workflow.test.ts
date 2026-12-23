@@ -25,6 +25,11 @@ import {
   buildSmtpMessageOptions,
 } from "../lib/email/smtp";
 import {
+  clampDripSeconds,
+  computeNextDripDelayMs,
+  formatDripCountdown,
+} from "../lib/email/drip-scheduler";
+import {
   generateGoogleAppsScriptSnippet,
   generateGoogleSheetAppsScriptSnippet,
 } from "../lib/services/google-apps-script";
@@ -778,5 +783,24 @@ describe("Google Drive Photo & Receipt URL Resolution", () => {
       `https://drive.google.com/open?id=${sampleId1}, https://drive.google.com/open?id=${sampleId2}`
     );
     assert.equal(parsedMulti.length, 2);
+  });
+});
+
+describe("Anti-Spam Email Drip Scheduler Helpers", () => {
+  it("clamps drip intervals, adds bounded jitter, and formats countdown labels", () => {
+    assert.equal(clampDripSeconds(0), 0);
+    assert.equal(clampDripSeconds(-5), 0);
+    assert.equal(clampDripSeconds(30.4), 30);
+    assert.equal(clampDripSeconds(9999), 600);
+
+    assert.equal(computeNextDripDelayMs(0, true), 0);
+    assert.equal(computeNextDripDelayMs(15, false), 15000);
+    assert.equal(computeNextDripDelayMs(15, true, () => 0.5), 16500);
+    assert.equal(computeNextDripDelayMs(60, true, () => 0), 60000);
+
+    assert.equal(formatDripCountdown(0), "0s");
+    assert.equal(formatDripCountdown(28), "28s");
+    assert.equal(formatDripCountdown(60), "1m");
+    assert.equal(formatDripCountdown(95), "1m 35s");
   });
 });
