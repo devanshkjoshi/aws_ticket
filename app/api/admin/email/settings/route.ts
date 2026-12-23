@@ -47,14 +47,15 @@ export async function POST(request: Request) {
 
     const supabase = createAdminClient();
 
+    const parsedPort = parseInt(String(port || "587"), 10) || 587;
     const updateData: any = {
-      host: host || "smtp.gmail.com",
-      port: parseInt(port || "587", 10),
-      secure: Boolean(secure),
-      username: username || "",
-      from_name: from_name || "AWS Student Builder Group - LJIET",
-      from_email: from_email || "",
-      reply_to: reply_to || null,
+      host: String(host || "smtp.gmail.com").trim(),
+      port: parsedPort,
+      secure: parsedPort === 465 ? true : Boolean(secure),
+      username: String(username || "").trim(),
+      from_name: String(from_name || "AWS Student Builder Group - LJIET").trim(),
+      from_email: String(from_email || "").trim(),
+      reply_to: String(reply_to || "").trim() || null,
       is_active: is_active ?? true,
       updated_at: new Date().toISOString(),
     };

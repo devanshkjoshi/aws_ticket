@@ -156,12 +156,13 @@ export class SmtpEmailProvider implements EmailProvider {
           .maybeSingle();
 
         if (data && data.username && data.password_encrypted) {
-          const host = data.host || "smtp.gmail.com";
+          const host = String(data.host || "smtp.gmail.com").trim();
           const port = Number(data.port) || 587;
-          const secure = data.secure ?? port === 465;
+          const secure = port === 465 ? true : Boolean(data.secure);
+          const trimmedUser = String(data.username || "").trim();
           const aligned = buildAlignedFromHeader({
             host,
-            smtpUser: data.username,
+            smtpUser: trimmedUser,
             requestedFromEmail: data.from_email,
             requestedFromName: data.from_name,
             replyTo: data.reply_to,
@@ -170,7 +171,7 @@ export class SmtpEmailProvider implements EmailProvider {
             host,
             port,
             secure,
-            user: data.username,
+            user: trimmedUser,
             pass: decryptSecret(data.password_encrypted),
             from: aligned.fromHeader,
             fromEmail: aligned.fromEmail,

@@ -315,10 +315,20 @@ export default function AdminSettingsPage() {
     setStatusMessage(null);
 
     try {
+      const normalizedPort = Number(settings.port) || 587;
+      const payload = {
+        ...settings,
+        host: settings.host.trim(),
+        port: normalizedPort,
+        secure: normalizedPort === 465 ? true : Boolean(settings.secure),
+        username: settings.username.trim(),
+        from_email: settings.from_email.trim(),
+        reply_to: settings.reply_to.trim(),
+      };
       const res = await fetch("/api/admin/email/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -877,10 +887,10 @@ export default function AdminSettingsPage() {
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-content-primary">
-                  Gmail SMTP Server Settings
+                  Email &amp; SMTP Server Settings
                 </h2>
                 <p className="text-xs text-content-muted">
-                  Used for ticket confirmation and digital QR pass emails
+                  Supports Resend (<code className="font-mono">smtp.resend.com</code>), Gmail / Google Workspace, Amazon SES, or Brevo
                 </p>
               </div>
             </div>
@@ -903,6 +913,53 @@ export default function AdminSettingsPage() {
                 <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
               )}
               <span>{statusMessage.text}</span>
+            </div>
+          )}
+
+          <div className="mb-5 p-3 rounded-input bg-bg-elevated border border-border-default flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-content-secondary">Quick SMTP Preset:</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    host: "smtp.resend.com",
+                    port: 465,
+                    secure: true,
+                    username: "resend",
+                    password: "",
+                  }))
+                }
+                className="px-3 py-1.5 rounded-lg bg-white border border-border-default hover:border-accent-primary font-bold text-content-primary text-[11px]"
+              >
+                Use Resend (<code className="font-mono">smtp.resend.com</code>)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    host: "smtp.gmail.com",
+                    port: 587,
+                    secure: false,
+                  }))
+                }
+                className="px-3 py-1.5 rounded-lg bg-white border border-border-default hover:border-accent-primary font-bold text-content-primary text-[11px]"
+              >
+                Use Gmail / Workspace
+              </button>
+            </div>
+          </div>
+
+          {(settings.host || "").toLowerCase().includes("resend") && (
+            <div className="mb-5 p-3.5 rounded-input bg-sky-50 border border-sky-200 text-xs text-sky-900 space-y-1">
+              <div className="font-bold">Resend SMTP Requirements:</div>
+              <p className="text-[11px] leading-relaxed">
+                • <strong>SMTP Username</strong> must be literally <code className="font-mono font-bold">resend</code> (not your email address).<br />
+                • <strong>Password</strong> is your Resend API key starting with <code className="font-mono">re_...</code>.<br />
+                • <strong>From Email</strong> must belong to your verified domain in Resend (e.g. <code className="font-mono">tickets@yourdomain.com</code>). Use <strong>Reply-To</strong> for your college email.
+              </p>
             </div>
           )}
 
@@ -938,8 +995,11 @@ export default function AdminSettingsPage() {
                 <input
                   type="number"
                   value={settings.port}
-                  onChange={(e) => setSettings({ ...settings, port: parseInt(e.target.value, 10) })}
-                  placeholder="587"
+                  onChange={(e) => {
+                    const p = parseInt(e.target.value, 10) || 587;
+                    setSettings({ ...settings, port: p, secure: p === 465 });
+                  }}
+                  placeholder="587 (or 465 for SSL)"
                   required
                   className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary focus:outline-none focus:border-accent-primary"
                 />
@@ -947,31 +1007,31 @@ export default function AdminSettingsPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-content-secondary mb-1">
-                  Username / Email
+                  SMTP Username
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   value={settings.username}
                   onChange={(e) => setSettings({ ...settings, username: e.target.value })}
-                  placeholder="awscommunity@cloudbuilders.in"
+                  placeholder='Enter "resend" for Resend, or full email for Gmail'
                   required
-                  className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary focus:outline-none focus:border-accent-primary"
+                  className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary font-mono focus:outline-none focus:border-accent-primary"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-content-secondary mb-1">
-                  App Password (Write-Only)
+                  API Key / App Password (Write-Only)
                 </label>
                 <input
                   type="password"
                   value={settings.password}
                   onChange={(e) => setSettings({ ...settings, password: e.target.value })}
-                  placeholder="16-character Google App Password"
+                  placeholder="re_... (Resend API Key) or Google App Password"
                   className="w-full bg-bg-elevated border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary font-mono focus:outline-none focus:border-accent-primary"
                 />
                 <span className="text-[10px] text-content-muted mt-1 block">
-                  Never your Google account password. Use a Google App Password.
+                  For Resend, paste your <code className="font-mono">re_...</code> API key. For Gmail, use a 16-char App Password.
                 </span>
               </div>
 
