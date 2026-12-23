@@ -22,6 +22,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
     ticketHoldersCount: number;
     checkedInHoldersCount: number;
     pastTicketHoldersCount: number;
+    attendeesList: any[];
   } | null>(null);
   const [loadingCounts, setLoadingCounts] = useState(false);
   const [sendingType, setSendingType] = useState<
@@ -50,6 +51,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
           ticketHoldersCount: Number(data.ticketHoldersCount || 0),
           checkedInHoldersCount: Number(data.checkedInHoldersCount || 0),
           pastTicketHoldersCount: Number(data.pastTicketHoldersCount || 0),
+          attendeesList: Array.isArray(data.attendeesList) ? data.attendeesList : [],
         });
       }
     } catch {
@@ -246,6 +248,7 @@ export const RemindersManager: React.FC<RemindersManagerProps> = ({
         eventTitle={events.find((e) => e.id === selectedEventId)?.title || "Event"}
         checkedInCount={counts?.checkedInHoldersCount ?? 0}
         verifiedCount={counts?.ticketHoldersCount ?? 0}
+        attendeesList={counts?.attendeesList || []}
         loadingCounts={loadingCounts}
         onFeedback={setFeedback}
         disabled={Boolean(sendingType)}

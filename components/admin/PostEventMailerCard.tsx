@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Award,
   CheckCircle2,
   FileCheck2,
+  ListChecks,
   Loader2,
   MessageSquareHeart,
+  Search,
   Send,
   Users,
 } from "lucide-react";
@@ -18,6 +20,8 @@ export interface CheckedInPreviewAttendee {
   fullName: string;
   email: string;
   passCode: string;
+  passCategory?: string;
+  entryStatus?: "ENTERED" | "NOT_ENTERED";
 }
 
 interface PostEventMailerCardProps {
@@ -31,6 +35,7 @@ interface PostEventMailerCardProps {
   certificateTemplate?: CertificateTemplateConfig;
   sampleName?: string;
   checkedInAttendees?: CheckedInPreviewAttendee[];
+  attendeesList?: CheckedInPreviewAttendee[];
   initialSubject?: string;
   initialBody?: string;
   onSubjectBodyChange?: (subject: string, body: string) => void;
@@ -49,13 +54,21 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   certificateTemplate,
   sampleName = "Devansh Joshi",
   checkedInAttendees,
+  attendeesList,
   initialSubject,
   initialBody,
   onSubjectBodyChange,
   onFeedback,
   disabled = false,
 }) => {
-  const [audience, setAudience] = useState<"checked_in" | "all_verified">("checked_in");
+  const [audience, setAudience] = useState<"checked_in" | "all_verified" | "selective">(
+    "checked_in"
+  );
+  const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [attendeeSearch, setAttendeeSearch] = useState("");
+  const [entryFilter, setEntryFilter] = useState<"all" | "entered" | "not_entered">("all");
+  const [sendingRowId, setSendingRowId] = useState<string | null>(null);
+  const [sentRowIds, setSentRowIds] = useState<Record<string, boolean>>({});
   const [attachCertificatePdf, setAttachCertificatePdf] = useState<boolean>(
     defaultAttachCertificatePdf
   );
@@ -97,6 +110,51 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     setLocalFeedback(next);
     if (onFeedback) onFeedback(next);
   };
+
+  useEffect(() => {
+    setSelectedBookingIds([]);
+    setSentRowIds({});
+    setAttendeeSearch("");
+    setEntryFilter("all");
+  }, [eventId]);
+
+  const allCandidates = useMemo(
+    () => attendeesList ?? checkedInAttendees ?? [],
+    [attendeesList, checkedInAttendees]
+  );
+
+  const selectedSet = useMemo(() => new Set(selectedBookingIds), [selectedBookingIds]);
+
+  const filteredCandidates = useMemo(() => {
+    const q = attendeeSearch.trim().toLowerCase();
+    return allCandidates.filter((a) => {
+      const status = a.entryStatus || "ENTERED";
+      if (entryFilter === "entered" && status !== "ENTERED") return false;
+      if (entryFilter === "not_entered" && status === "ENTERED") return false;
+      if (!q) return true;
+      return (
+        String(a.fullName || "").toLowerCase().includes(q) ||
+        String(a.email || "").toLowerCase().includes(q) ||
+        String(a.passCode || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allCandidates, attendeeSearch, entryFilter]);
+
+  const toggleSelectBooking = (bookingId: string) => {
+    setSelectedBookingIds((prev) =>
+      prev.includes(bookingId) ? prev.filter((id) => id !== bookingId) : [...prev, bookingId]
+    );
+  };
+
+  const selectFiltered = () => {
+    setSelectedBookingIds((prev) => {
+      const next = new Set(prev);
+      for (const a of filteredCandidates) next.add(a.bookingId);
+      return Array.from(next);
+    });
+  };
+
+  const clearSelection = () => setSelectedBookingIds([]);
 
   const applyPreset = (preset: "both" | "certificate" | "feedback") => {
     if (preset === "both") {
@@ -195,12 +253,66 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     }
   };
 
+  const handleSendSingleAttendee = async (attendee: CheckedInPreviewAttendee) => {
+    if (!eventId || eventId === "DEFAULT") {
+      reportFeedback({ type: "error", text: "Select a specific event first." });
+      return;
+    }
+    setSendingRowId(attendee.bookingId);
+    reportFeedback(null);
+    try {
+      const res = await fetch("/api/admin/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "post_event_mailer",
+          eventId,
+          audience: "selective",
+          selectedBookingIds: [attendee.bookingId],
+          subject,
+          bodyText: body,
+          feedbackUrl: feedbackUrl.trim(),
+          certificateUrl: certificateUrl.trim(),
+          mailStyle,
+          attachCertificatePdf,
+          certificateTemplate: certificateTemplate || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.sentCount === 0) {
+        throw new Error(data.error || data.message || `Failed to send email to ${attendee.email}.`);
+      }
+      setSentRowIds((prev) => ({ ...prev, [attendee.bookingId]: true }));
+      reportFeedback({ type: "success", text: data.message });
+    } catch (err: any) {
+      reportFeedback({
+        type: "error",
+        text: err?.message || `Failed sending email to ${attendee.fullName}.`,
+      });
+    } finally {
+      setSendingRowId(null);
+    }
+  };
+
   const handleSendBatch = async () => {
     if (!eventId || eventId === "DEFAULT") {
       reportFeedback({ type: "error", text: "Select a specific event before sending." });
       return;
     }
-    const targetCount = audience === "checked_in" ? checkedInCount : verifiedCount;
+    if (audience === "selective" && selectedBookingIds.length === 0) {
+      reportFeedback({
+        type: "error",
+        text: "Check at least 1 attendee above — or click Send Now beside any attendee for one-by-one mailing.",
+      });
+      return;
+    }
+
+    const targetCount =
+      audience === "selective"
+        ? selectedBookingIds.length
+        : audience === "checked_in"
+          ? checkedInCount
+          : verifiedCount;
     const summaryParts = [
       attachCertificatePdf ? "personalized PDF certificates" : null,
       feedbackUrl.trim() ? "feedback form link" : null,
@@ -211,7 +323,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     if (
       !window.confirm(
         `Send post-event email${summaryParts ? ` (${summaryParts})` : ""} for "${eventTitle}" to ${targetCount} ${
-          audience === "checked_in" ? "checked-in (scanned) attendee(s)" : "confirmed ticket holder(s)"
+          audience === "selective"
+            ? "selected attendee(s)"
+            : audience === "checked_in"
+              ? "checked-in (scanned) attendee(s)"
+              : "confirmed ticket holder(s)"
         }?`
       )
     ) {
@@ -228,6 +344,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
           type: "post_event_mailer",
           eventId,
           audience,
+          selectedBookingIds: audience === "selective" ? selectedBookingIds : undefined,
           subject,
           bodyText: body,
           feedbackUrl: feedbackUrl.trim(),
@@ -239,6 +356,13 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send post-event emails.");
+      if (Array.isArray(data.sentBookingIds) && data.sentBookingIds.length > 0) {
+        setSentRowIds((prev) => {
+          const next = { ...prev };
+          for (const id of data.sentBookingIds as string[]) next[id] = true;
+          return next;
+        });
+      }
       reportFeedback({ type: "success", text: data.message });
     } catch (err: any) {
       reportFeedback({ type: "error", text: err?.message || "Batch dispatch failed." });
@@ -247,8 +371,13 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     }
   };
 
-  const targetCount = audience === "checked_in" ? checkedInCount : verifiedCount;
-  const busy = disabled || sendingBatch || sendingTest;
+  const targetCount =
+    audience === "selective"
+      ? selectedBookingIds.length
+      : audience === "checked_in"
+        ? checkedInCount
+        : verifiedCount;
+  const busy = disabled || sendingBatch || sendingTest || Boolean(sendingRowId);
 
   return (
     <div className="p-4 sm:p-5 rounded-card bg-emerald-50/50 border border-emerald-200 space-y-4">
@@ -340,6 +469,21 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         >
           <Users className="w-3.5 h-3.5" />
           <span>All Confirmed Holders ({loadingCounts ? "..." : verifiedCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAudience("selective")}
+          className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+            audience === "selective"
+              ? "bg-[#FF9900] border-[#FF9900] text-[#16191F]"
+              : "bg-white border-border-default text-content-secondary hover:text-content-primary"
+          }`}
+        >
+          <ListChecks className="w-3.5 h-3.5" />
+          <span>
+            Selective / One-by-One Manual ({selectedBookingIds.length})
+          </span>
         </button>
       </div>
 
@@ -454,29 +598,184 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         </div>
       </div>
 
-      {Array.isArray(checkedInAttendees) && (
-        <div className="p-3 rounded-xl bg-white border border-border-subtle space-y-2">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-content-muted">
-            Scanned Attendees Preview ({checkedInCount})
+      {audience === "selective" ? (
+        <div className="p-3.5 rounded-xl bg-white border border-amber-200 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-black text-content-primary flex items-center gap-1.5">
+                <ListChecks className="w-4 h-4 text-[#FF9900]" />
+                <span>Selective &amp; One-by-One Manual Mailing</span>
+              </div>
+              <p className="text-[11px] text-content-muted">
+                Tick multiple attendees and send below, or click <strong>Send Now</strong> on any single row to email one person immediately.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={selectFiltered}
+                disabled={filteredCandidates.length === 0}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-content-primary disabled:opacity-40"
+              >
+                Select Filtered ({filteredCandidates.length})
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                disabled={selectedBookingIds.length === 0}
+                className="px-2.5 py-1 rounded-lg bg-white border border-border-default hover:bg-slate-50 font-bold text-content-secondary disabled:opacity-40"
+              >
+                Clear ({selectedBookingIds.length})
+              </button>
+            </div>
           </div>
-          {checkedInAttendees.length === 0 ? (
-            <p className="text-xs text-content-muted">
-              No passes have been marked Entered/Scanned for this event yet.
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-content-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={attendeeSearch}
+                onChange={(e) => setAttendeeSearch(e.target.value)}
+                placeholder="Search attendee name, email, or pass code..."
+                className="w-full bg-bg-elevated border border-border-default rounded-input pl-8 pr-3 py-1.5 text-xs"
+              />
+            </div>
+            <div className="flex items-center gap-1 text-[11px]">
+              {(
+                [
+                  { id: "all", label: `All (${allCandidates.length})` },
+                  {
+                    id: "entered",
+                    label: `Scanned (${allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED").length})`,
+                  },
+                  {
+                    id: "not_entered",
+                    label: `Not Scanned (${allCandidates.filter((a) => a.entryStatus === "NOT_ENTERED").length})`,
+                  },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setEntryFilter(pill.id)}
+                  className={`px-2.5 py-1.5 rounded-lg border font-bold transition-colors ${
+                    entryFilter === pill.id
+                      ? "bg-[#161E2D] border-[#161E2D] text-white"
+                      : "bg-white border-border-default text-content-secondary"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loadingCounts ? (
+            <div className="py-6 text-center text-xs text-content-muted flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Loading attendees...</span>
+            </div>
+          ) : filteredCandidates.length === 0 ? (
+            <p className="py-4 text-center text-xs text-content-muted">
+              No matching confirmed attendees found for this filter.
             </p>
           ) : (
-            <div className="max-h-36 overflow-y-auto divide-y divide-border-subtle">
-              {checkedInAttendees.map((a) => (
-                <div key={a.bookingId} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                  <div className="min-w-0">
-                    <div className="font-bold text-content-primary truncate">{a.fullName}</div>
-                    <div className="text-content-muted truncate">{a.email}</div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle border border-border-subtle rounded-lg">
+              {filteredCandidates.map((a) => {
+                const isChecked = selectedSet.has(a.bookingId);
+                const isRowSending = sendingRowId === a.bookingId;
+                const isRowSent = Boolean(sentRowIds[a.bookingId]);
+                const isScanned = (a.entryStatus || "ENTERED") === "ENTERED";
+
+                return (
+                  <div
+                    key={a.bookingId}
+                    className={`px-3 py-2 flex items-center justify-between gap-2.5 text-xs transition-colors ${
+                      isChecked ? "bg-amber-50/50" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectBooking(a.bookingId)}
+                        className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-content-primary truncate">
+                            {a.fullName}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
+                              isScanned
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {isScanned ? "Scanned" : "Not Scanned"}
+                          </span>
+                          {isRowSent && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-bold">
+                              Sent ✓
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-content-muted truncate">
+                          {a.email} · <span className="font-mono font-semibold text-content-secondary">{a.passCode}</span>
+                        </div>
+                      </div>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={busy || !eventId || eventId === "DEFAULT"}
+                      onClick={() => void handleSendSingleAttendee(a)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors disabled:opacity-45 ${
+                        isRowSent
+                          ? "bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                          : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      }`}
+                    >
+                      {isRowSending ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Send className="w-3 h-3" />
+                      )}
+                      <span>{isRowSending ? "Sending..." : isRowSent ? "Resend" : "Send Now"}</span>
+                    </button>
                   </div>
-                  <span className="font-mono font-bold text-emerald-700 shrink-0">{a.passCode}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
+      ) : (
+        Array.isArray(checkedInAttendees) && (
+          <div className="p-3 rounded-xl bg-white border border-border-subtle space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-content-muted">
+              Scanned Attendees Preview ({checkedInCount})
+            </div>
+            {checkedInAttendees.length === 0 ? (
+              <p className="text-xs text-content-muted">
+                No passes have been marked Entered/Scanned for this event yet.
+              </p>
+            ) : (
+              <div className="max-h-36 overflow-y-auto divide-y divide-border-subtle">
+                {checkedInAttendees.map((a) => (
+                  <div key={a.bookingId} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="min-w-0">
+                      <div className="font-bold text-content-primary truncate">{a.fullName}</div>
+                      <div className="text-content-muted truncate">{a.email}</div>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-700 shrink-0">{a.passCode}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
       )}
 
       {/* Test Email + Primary Send Row */}
@@ -515,7 +814,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
             {sendingBatch
               ? "Dispatching Post-Event Emails..."
               : `Send to ${targetCount} ${
-                  audience === "checked_in" ? "Scanned Attendees" : "Verified Holders"
+                  audience === "selective"
+                    ? "Selected Attendees"
+                    : audience === "checked_in"
+                      ? "Scanned Attendees"
+                      : "Verified Holders"
                 }${attachCertificatePdf ? " + PDF Cert" : ""}`}
           </span>
         </button>

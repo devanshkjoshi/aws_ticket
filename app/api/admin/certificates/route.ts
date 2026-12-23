@@ -55,37 +55,49 @@ export async function GET(request: Request) {
       .eq("status", "CONFIRMED")
       .order("created_at", { ascending: false });
 
-    const seenVerified = new Set<string>();
-    const seenCheckedIn = new Map<string, any>();
+    const seenVerified = new Map<string, any>();
+    let checkedInCount = 0;
 
     for (const row of bookings || []) {
       const email = String(row.email || "").trim().toLowerCase();
       if (!email) continue;
       const pass = Array.isArray(row.passes) ? row.passes[0] : row.passes;
       if (!pass || pass.status === "REVOKED" || pass.status === "CANCELLED") continue;
-      seenVerified.add(email);
+      const isEntered = pass.entry_status === "ENTERED";
 
-      if (pass.entry_status === "ENTERED" && !seenCheckedIn.has(email)) {
-        seenCheckedIn.set(email, {
-          bookingId: row.id,
-          fullName: row.full_name,
-          email,
-          passCode: pass.pass_code,
-          passCategory: pass.pass_type_name || row.pass_category || "Builder Pass",
-          registrationId: row.registration_code || row.enrollment_id || pass.pass_code,
-          department: row.department || "",
-          collegeInstitution: row.college_institution || "LJIET",
-          enteredAt: pass.entered_at,
-        });
+      const candidate = {
+        bookingId: row.id,
+        fullName: row.full_name,
+        email,
+        passCode: pass.pass_code,
+        passCategory: pass.pass_type_name || row.pass_category || "Builder Pass",
+        registrationId: row.registration_code || row.enrollment_id || pass.pass_code,
+        department: row.department || "",
+        collegeInstitution: row.college_institution || "LJIET",
+        entryStatus: isEntered ? ("ENTERED" as const) : ("NOT_ENTERED" as const),
+        enteredAt: pass.entered_at || null,
+      };
+
+      const existing = seenVerified.get(email);
+      if (!existing || (!existing.enteredAt && isEntered && existing.entryStatus !== "ENTERED")) {
+        seenVerified.set(email, candidate);
       }
     }
+
+    const allAttendees = Array.from(seenVerified.values()).sort((a, b) => {
+      if (a.entryStatus !== b.entryStatus) return a.entryStatus === "ENTERED" ? -1 : 1;
+      return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+    });
+    const checkedInAttendees = allAttendees.filter((a) => a.entryStatus === "ENTERED");
+    checkedInCount = checkedInAttendees.length;
 
     return NextResponse.json(
       {
         template,
-        checkedInCount: seenCheckedIn.size,
-        verifiedCount: seenVerified.size,
-        checkedInAttendees: Array.from(seenCheckedIn.values()).slice(0, 50),
+        checkedInCount,
+        verifiedCount: allAttendees.length,
+        checkedInAttendees,
+        attendeesList: allAttendees,
       },
       { headers: NO_STORE_HEADERS }
     );

@@ -27,6 +27,7 @@ export default function CertificatesStudioPage() {
   const [checkedInCount, setCheckedInCount] = useState<number>(0);
   const [verifiedCount, setVerifiedCount] = useState<number>(0);
   const [checkedInAttendees, setCheckedInAttendees] = useState<any[]>([]);
+  const [attendeesList, setAttendeesList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [previewingPdf, setPreviewingPdf] = useState<boolean>(false);
@@ -58,6 +59,7 @@ export default function CertificatesStudioPage() {
         setCheckedInCount(Number(json.checkedInCount || 0));
         setVerifiedCount(Number(json.verifiedCount || 0));
         setCheckedInAttendees(json.checkedInAttendees || []);
+        setAttendeesList(json.attendeesList || json.checkedInAttendees || []);
       }
     } catch {
       // ignore
@@ -235,6 +237,7 @@ export default function CertificatesStudioPage() {
         certificateTemplate={template}
         sampleName={sampleName}
         checkedInAttendees={checkedInAttendees}
+        attendeesList={attendeesList}
         initialSubject={template.emailSubject}
         initialBody={template.emailBody}
         onSubjectBodyChange={(emailSubject, emailBody) =>

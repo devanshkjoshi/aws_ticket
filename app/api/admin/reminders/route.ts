@@ -38,22 +38,34 @@ export async function GET(request: NextRequest) {
 
     const { data: confirmedRows } = await supabase
       .from("bookings")
-      .select("email, full_name, event_id, passes(id, pass_code, entry_status)")
+      .select("id, email, full_name, pass_category, event_id, passes(id, pass_code, pass_type_name, status, entry_status, entered_at)")
       .eq("status", "CONFIRMED");
 
     const rows = confirmedRows || [];
-    const currentHolders = new Set<string>();
-    const checkedInHolders = new Set<string>();
+    const currentHoldersMap = new Map<string, any>();
     const pastHoldersMap = new Map<string, string>();
 
     for (const r of rows) {
       const email = String(r.email || "").trim().toLowerCase();
       if (!email) continue;
       if (eventId && r.event_id === eventId) {
-        currentHolders.add(email);
         const passList = Array.isArray(r.passes) ? r.passes : r.passes ? [r.passes] : [];
-        if (passList.some((p: any) => p?.entry_status === "ENTERED")) {
-          checkedInHolders.add(email);
+        const activePass = passList.find(
+          (p: any) => p && p.status !== "REVOKED" && p.status !== "CANCELLED"
+        );
+        if (!activePass) continue;
+        const isEntered = passList.some((p: any) => p?.entry_status === "ENTERED");
+        const existing = currentHoldersMap.get(email);
+        if (!existing || (isEntered && existing.entryStatus !== "ENTERED")) {
+          currentHoldersMap.set(email, {
+            bookingId: r.id,
+            fullName: r.full_name || "Builder",
+            email,
+            passCode: activePass.pass_code,
+            passCategory: activePass.pass_type_name || r.pass_category || "Builder Pass",
+            entryStatus: isEntered ? ("ENTERED" as const) : ("NOT_ENTERED" as const),
+            enteredAt: activePass.entered_at || null,
+          });
         }
       } else {
         if (!pastHoldersMap.has(email)) {
@@ -62,15 +74,22 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    for (const email of currentHolders) {
+    for (const email of currentHoldersMap.keys()) {
       pastHoldersMap.delete(email);
     }
 
+    const attendeesList = Array.from(currentHoldersMap.values()).sort((a, b) => {
+      if (a.entryStatus !== b.entryStatus) return a.entryStatus === "ENTERED" ? -1 : 1;
+      return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+    });
+    const checkedInCount = attendeesList.filter((a) => a.entryStatus === "ENTERED").length;
+
     return NextResponse.json(
       {
-        ticketHoldersCount: currentHolders.size,
-        checkedInHoldersCount: checkedInHolders.size,
+        ticketHoldersCount: attendeesList.length,
+        checkedInHoldersCount: checkedInCount,
         pastTicketHoldersCount: pastHoldersMap.size,
+        attendeesList,
       },
       { headers: NO_STORE_HEADERS }
     );
@@ -95,6 +114,7 @@ export async function POST(request: NextRequest) {
       eventId,
       customNote = "",
       audience = "checked_in",
+      selectedBookingIds,
       subject = "",
       bodyText = "",
       feedbackUrl = "",
@@ -200,7 +220,18 @@ export async function POST(request: NextRequest) {
       const wantPdfAttachment = Boolean(attachCertificatePdf);
       const cleanFeedback = String(feedbackUrl || "").trim();
       const cleanCert = String(certificateUrl || "").trim();
-      const onlyCheckedIn = audience !== "all_verified";
+      const cleanSelectedIds = Array.isArray(selectedBookingIds)
+        ? selectedBookingIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
+        : [];
+      const isSelectiveMode = audience === "selective" || cleanSelectedIds.length > 0;
+      const onlyCheckedIn = !isSelectiveMode && audience !== "all_verified";
+
+      if (audience === "selective" && cleanSelectedIds.length === 0) {
+        return NextResponse.json(
+          { error: "Select at least one attendee (or click Send on an individual row)." },
+          { status: 400 }
+        );
+      }
 
       const targetSubject =
         String(subject || "").trim() ||
@@ -323,11 +354,13 @@ export async function POST(request: NextRequest) {
         .eq("event_id", ev.id)
         .eq("status", "CONFIRMED");
 
+      const selectedIdSet = isSelectiveMode ? new Set(cleanSelectedIds) : null;
       const deduped = new Map<string, any>();
 
       for (const r of rows || []) {
         const email = String(r.email || "").trim().toLowerCase();
         if (!email) continue;
+        if (selectedIdSet && !selectedIdSet.has(String(r.id))) continue;
         const pass = Array.isArray(r.passes) ? r.passes[0] : r.passes;
         if (!pass || pass.status === "REVOKED" || pass.status === "CANCELLED") continue;
         if (onlyCheckedIn && pass.entry_status !== "ENTERED") continue;
@@ -351,9 +384,11 @@ export async function POST(request: NextRequest) {
       if (targets.length === 0) {
         return NextResponse.json(
           {
-            error: onlyCheckedIn
-              ? "No checked-in (scanned) attendees found yet for this event."
-              : "No confirmed ticket holders found for this event.",
+            error: isSelectiveMode
+              ? "None of the selected attendees were found as confirmed pass holders for this event."
+              : onlyCheckedIn
+                ? "No checked-in (scanned) attendees found yet for this event."
+                : "No confirmed ticket holders found for this event.",
           },
           { status: 400 }
         );
@@ -366,6 +401,8 @@ export async function POST(request: NextRequest) {
 
       let sentCount = 0;
       let failedCount = 0;
+      const sentBookingIds: string[] = [];
+      const failedDetails: Array<{ bookingId: string; email: string; error: string }> = [];
       const chunkSize = 5;
 
       for (let i = 0; i < targets.length; i += chunkSize) {
@@ -425,7 +462,7 @@ export async function POST(request: NextRequest) {
                 });
               }
 
-              return await emailProvider.sendTemplatedEmail({
+              const sendRes = await emailProvider.sendTemplatedEmail({
                 toEmail: item.toEmail,
                 subject: rendered.subject,
                 text: rendered.text,
@@ -435,14 +472,24 @@ export async function POST(request: NextRequest) {
                 passId: item.passId,
                 attachments,
               });
+              return { item, ...sendRes };
             } catch (err: any) {
-              return { success: false, error: err?.message || "Failed" };
+              return { item, success: false, error: err?.message || "Failed" };
             }
           })
         );
         for (const res of results) {
-          if (res.success) sentCount++;
-          else failedCount++;
+          if (res.success) {
+            sentCount++;
+            sentBookingIds.push(res.item.bookingId);
+          } else {
+            failedCount++;
+            failedDetails.push({
+              bookingId: res.item.bookingId,
+              email: res.item.toEmail,
+              error: res.error || "Send failed",
+            });
+          }
         }
       }
 
@@ -455,7 +502,8 @@ export async function POST(request: NextRequest) {
         entityId: ev.id,
         eventId: ev.id,
         details: {
-          audience,
+          audience: isSelectiveMode ? "selective" : audience,
+          selectedCount: isSelectiveMode ? targets.length : undefined,
           attachCertificatePdf: wantPdfAttachment,
           hasFeedbackUrl: Boolean(cleanFeedback),
           mailStyle,
@@ -465,13 +513,31 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      const targetSummary =
+        targets.length === 1 && isSelectiveMode
+          ? `${targets[0].attendeeName} (${targets[0].toEmail})`
+          : `${targets.length} ${
+              isSelectiveMode
+                ? "selected attendee(s)"
+                : onlyCheckedIn
+                  ? "checked-in attendees"
+                  : "verified holders"
+            }`;
+
       return NextResponse.json(
         {
-          success: true,
+          success: sentCount > 0 || failedCount === 0,
           totalRecipients: targets.length,
           sentCount,
           failedCount,
-          message: `Post-event email${wantPdfAttachment ? " (with personalized PDF certificate)" : ""} sent: ${sentCount} delivered, ${failedCount} failed (out of ${targets.length} ${onlyCheckedIn ? "checked-in attendees" : "verified holders"}).`,
+          sentBookingIds,
+          failedDetails,
+          message:
+            targets.length === 1 && isSelectiveMode
+              ? sentCount === 1
+                ? `Email${wantPdfAttachment ? " + personalized PDF certificate" : ""} sent to ${targetSummary}!`
+                : `Failed sending to ${targetSummary}: ${failedDetails[0]?.error || "Unknown error"}`
+              : `Post-event email${wantPdfAttachment ? " (with personalized PDF certificate)" : ""} sent: ${sentCount} delivered, ${failedCount} failed (out of ${targetSummary}).`,
         },
         { headers: NO_STORE_HEADERS }
       );
