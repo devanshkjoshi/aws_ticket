@@ -69,6 +69,8 @@ export default function EmailTemplatesPage() {
   const [form, setForm] = useState(INITIAL_FORM);
 
   const [previewHtml, setPreviewHtml] = useState<string>("");
+  const [previewText, setPreviewText] = useState<string>("");
+  const [previewLoaded, setPreviewLoaded] = useState<boolean>(false);
   const [previewSubject, setPreviewSubject] = useState<string>("");
 
   const renderLivePreview = useCallback(
@@ -99,8 +101,10 @@ export default function EmailTemplatesPage() {
         });
         const json = await res.json();
         if (json.rendered) {
-          setPreviewSubject(json.rendered.subject);
-          setPreviewHtml(json.rendered.html);
+          setPreviewSubject(json.rendered.subject || "");
+          setPreviewText(json.rendered.text || "");
+          setPreviewHtml(json.rendered.html || "");
+          setPreviewLoaded(true);
         }
       } catch {
         // ignore preview network error
@@ -396,16 +400,16 @@ export default function EmailTemplatesPage() {
                 >
                   <div className="flex items-center gap-1.5 font-extrabold text-content-primary">
                     <AlignJustify className="w-3.5 h-3.5 text-accent-secondary" />
-                    <span>Normal Text Mail</span>
+                    <span>Plain Text Only</span>
                   </div>
                   <div className="text-[10.5px] text-content-muted leading-snug">
-                    Clean unboxed personal email look — no dark header box, cards, or pill badges.
+                    100% pure plain text (text/plain) — 0% HTML template, zero cards, logos, or styling.
                   </div>
                 </button>
               </div>
               {theme.mailStyle === "normal" && (
                 <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
-                  <strong>Normal Text Mail active:</strong> Emails look like crisp standard Gmail messages (still keeps your Bold/Italic/Underline formatting and clean Ticket ID / Pass link text lines below).
+                  <strong>Plain Text Only (0% Template) active:</strong> Outgoing emails send strictly as pure <code className="font-mono">text/plain</code> with zero HTML tags, cards, banners, or buttons — best for Primary inbox delivery.
                 </div>
               )}
             </div>
@@ -778,7 +782,9 @@ export default function EmailTemplatesPage() {
               </div>
 
               <div className="flex justify-center bg-slate-100 rounded-xl p-3 border border-border-subtle">
-                {previewHtml ? (
+                {!previewLoaded ? (
+                  <Skeleton className="w-full h-[640px] rounded-lg" />
+                ) : previewHtml ? (
                   <iframe
                     title="Default Email Theme Preview"
                     srcDoc={previewHtml}
@@ -787,7 +793,21 @@ export default function EmailTemplatesPage() {
                     }`}
                   />
                 ) : (
-                  <Skeleton className="w-full h-[640px] rounded-lg" />
+                  <div
+                    className={`h-[640px] overflow-y-auto border border-border-subtle rounded-lg bg-white p-5 transition-all ${
+                      previewWidth === "mobile" ? "w-[375px]" : "w-full"
+                    }`}
+                  >
+                    <div className="mb-3 pb-2.5 border-b border-border-subtle flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider">
+                        Pure Plain Text (text/plain · 0% Template)
+                      </span>
+                      <span className="text-[10px] text-content-muted">No HTML wrapper</span>
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-slate-800">
+                      {previewText}
+                    </pre>
+                  </div>
                 )}
               </div>
 
@@ -1005,7 +1025,7 @@ export default function EmailTemplatesPage() {
                     Mail Format for This Template
                   </span>
                   <span className="text-[10px] text-content-muted">
-                    Global default: {theme.mailStyle === "normal" ? "Normal Text Mail" : "Designed Mail"}
+                    Global default: {theme.mailStyle === "normal" ? "Plain Text Only (0% Template)" : "Designed Mail"}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 text-[11px]">
@@ -1013,7 +1033,7 @@ export default function EmailTemplatesPage() {
                     [
                       { id: "inherit", label: "Use Global Theme" },
                       { id: "designed", label: "Designed Card Mail" },
-                      { id: "normal", label: "Normal Text Mail" },
+                      { id: "normal", label: "Plain Text (0% Template)" },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -1095,19 +1115,32 @@ export default function EmailTemplatesPage() {
               </div>
             </form>
 
-            {previewHtml && (
+            {previewLoaded && (previewHtml || previewText) && (
               <div className="bg-white border border-border-subtle rounded-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-content-primary flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     Subject: {previewSubject}
                   </span>
+                  {!previewHtml && (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider">
+                      Pure Plain Text (0% Template)
+                    </span>
+                  )}
                 </div>
-                <iframe
-                  title="Email Template Preview"
-                  srcDoc={previewHtml}
-                  className="w-full h-[540px] border border-border-subtle rounded-input bg-slate-50"
-                />
+                {previewHtml ? (
+                  <iframe
+                    title="Email Template Preview"
+                    srcDoc={previewHtml}
+                    className="w-full h-[540px] border border-border-subtle rounded-input bg-slate-50"
+                  />
+                ) : (
+                  <div className="w-full h-[540px] overflow-y-auto border border-border-subtle rounded-input bg-white p-5">
+                    <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-slate-800">
+                      {previewText}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
           </div>

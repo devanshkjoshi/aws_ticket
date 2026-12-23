@@ -418,7 +418,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
           >
             <option value="inherit">Use Global Mail Theme</option>
             <option value="designed">Designed Card Mail</option>
-            <option value="normal">Normal Text Mail</option>
+            <option value="normal">Plain Text Only (0% Template)</option>
           </select>
         </div>
       </div>

@@ -95,6 +95,52 @@ export function buildAlignedFromHeader(params: {
   };
 }
 
+export function buildSmtpMessageOptions(params: {
+  from: string;
+  fromEmail: string;
+  host?: string;
+  replyTo?: string;
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
+}) {
+  const senderDomain = params.fromEmail.split("@")[1] || "ljiet.edu.in";
+  const hasHtml = Boolean(params.html && params.html.trim());
+  const cleanText =
+    params.text && params.text.trim()
+      ? params.text
+      : hasHtml
+        ? htmlToPlainText(params.html!)
+        : "";
+  const consumerSmtp = params.host ? isConsumerWebmailHost(params.host) : false;
+
+  return {
+    from: params.from,
+    ...(params.replyTo && params.replyTo.toLowerCase() !== params.fromEmail.toLowerCase()
+      ? { replyTo: params.replyTo }
+      : {}),
+    to: params.to,
+    subject: params.subject.replace(/[\[\]🎉✓★✨🔥]+/g, "").trim(),
+    text: cleanText,
+    ...(hasHtml ? { html: params.html } : {}),
+    // Let Gmail/Outlook assign its native DKIM-bound Message-ID instead of a synthetic one
+    ...(consumerSmtp ? {} : { messageId: `<${crypto.randomUUID()}@${senderDomain}>` }),
+    envelope: params.fromEmail
+      ? {
+          from: params.fromEmail,
+          to: params.to,
+        }
+      : undefined,
+    attachments: params.attachments?.map((a) => ({
+      filename: a.filename,
+      content: a.content,
+      contentType: a.contentType || "application/pdf",
+    })),
+  };
+}
+
 export class SmtpEmailProvider implements EmailProvider {
   readonly name = "smtp-gmail";
 
@@ -215,38 +261,28 @@ export class SmtpEmailProvider implements EmailProvider {
     opts: {
       to: string;
       subject: string;
-      html: string;
+      html?: string;
       text?: string;
       attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
     }
   ) {
-    const senderDomain = config.fromEmail.split("@")[1] || "ljiet.edu.in";
-    const cleanText = opts.text && opts.text.trim() ? opts.text : htmlToPlainText(opts.html);
-    const consumerSmtp = isConsumerWebmailHost(config.host);
-
-    return {
+    return buildSmtpMessageOptions({
       from: config.from,
-      ...(config.replyTo && config.replyTo.toLowerCase() !== config.fromEmail.toLowerCase()
-        ? { replyTo: config.replyTo }
-        : {}),
-      to: opts.to,
-      subject: opts.subject.replace(/[\[\]🎉✓★✨🔥]+/g, "").trim(),
-      text: cleanText,
-      html: opts.html,
-      // Let Gmail/Outlook assign its native DKIM-bound Message-ID instead of a synthetic one
-      ...(consumerSmtp ? {} : { messageId: `<${crypto.randomUUID()}@${senderDomain}>` }),
-      envelope: config.fromEmail
-        ? {
-            from: config.fromEmail,
-            to: opts.to,
-          }
-        : undefined,
-      attachments: opts.attachments?.map((a) => ({
-        filename: a.filename,
-        content: a.content,
-        contentType: a.contentType || "application/pdf",
-      })),
-    };
+      fromEmail: config.fromEmail,
+      host: config.host,
+      replyTo: config.replyTo,
+      ...opts,
+    });
+  }
+
+  private resolveThemeMailBody(
+    htmlContent: string,
+    mailStyle: "designed" | "normal"
+  ): { html?: string; text?: string } {
+    if (mailStyle === "normal") {
+      return { text: htmlToPlainText(htmlContent), html: undefined };
+    }
+    return { html: htmlContent };
   }
 
   async verifyConnection(): Promise<{ connected: boolean; error?: string }> {
@@ -279,6 +315,7 @@ export class SmtpEmailProvider implements EmailProvider {
 
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generatePassEmailHtml({ ...params, theme: activeTheme });
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
     const attachments: any[] = [];
     if (params.pdfBuffer) {
       attachments.push({
@@ -293,7 +330,7 @@ export class SmtpEmailProvider implements EmailProvider {
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
           attachments,
         })
       );
@@ -425,13 +462,14 @@ export class SmtpEmailProvider implements EmailProvider {
 
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generateApprovalPaymentEmailHtml({ ...params, theme: activeTheme });
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
 
     try {
       const info = await transporter.sendMail(
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
         })
       );
 
@@ -457,13 +495,14 @@ export class SmtpEmailProvider implements EmailProvider {
 
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generateApprovalRejectedEmailHtml({ ...params, theme: activeTheme });
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
 
     try {
       const info = await transporter.sendMail(
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
         })
       );
 
@@ -489,13 +528,14 @@ export class SmtpEmailProvider implements EmailProvider {
 
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generateEventReminderEmailHtml({ ...params, theme: activeTheme });
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
 
     try {
       const info = await transporter.sendMail(
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
         })
       );
 
@@ -521,13 +561,14 @@ export class SmtpEmailProvider implements EmailProvider {
 
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generateNewEventAnnouncementEmailHtml({ ...params, theme: activeTheme });
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
 
     try {
       const info = await transporter.sendMail(
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
         })
       );
 
@@ -579,13 +620,14 @@ export class SmtpEmailProvider implements EmailProvider {
     const subject = "AWS Student Builder Group LJIET — Email Setup Check";
     const activeTheme = await getActiveEmailTheme();
     const htmlContent = generateTestEmailHtml(activeTheme);
+    const bodyPayload = this.resolveThemeMailBody(htmlContent, activeTheme.mailStyle);
 
     try {
       const info = await transporter.sendMail(
         this.buildMessageOptions(config, {
           to: params.toEmail,
           subject,
-          html: htmlContent,
+          ...bodyPayload,
         })
       );
 

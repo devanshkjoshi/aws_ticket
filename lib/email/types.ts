@@ -73,7 +73,7 @@ export interface CustomTemplatedEmailParams {
   toEmail: string;
   subject: string;
   text: string;
-  html: string;
+  html?: string;
   bookingId?: string | null;
   eventId?: string | null;
   passId?: string | null;

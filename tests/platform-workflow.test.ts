@@ -22,6 +22,7 @@ import {
   sanitizeDisplayName,
   buildAlignedFromHeader,
   isConsumerWebmailHost,
+  buildSmtpMessageOptions,
 } from "../lib/email/smtp";
 import {
   generateGoogleAppsScriptSnippet,
@@ -316,7 +317,7 @@ describe("Email Template Engine & Exponential Backoff", () => {
     assert.equal(richRendered.html.includes("onerror="), false);
     assert.equal(richRendered.html.includes("javascript:"), false);
 
-    // Normal Text Mail mode vs Designed Mail mode (global theme & per-template override)
+    // Plain Text Only (0% Template) vs Designed Mail mode (global theme & per-template override)
     const normalGlobalRendered = renderEmailTemplate({
       subject: "Quick update for {{attendee_name}}",
       bodyText: "Hi {{attendee_name}},\n\nSee you tomorrow at {{event_name}}!",
@@ -327,14 +328,11 @@ describe("Email Template Engine & Exponential Backoff", () => {
         ticket_id: "AWS26-NORM01",
         pass_url: "https://tempdemodevansh.vercel.app/pass/norm",
       },
-      theme: { mailStyle: "normal" },
+      theme: { mailStyle: "normal", showTicketBox: true, showCtaButton: true },
     });
-    assert.equal(normalGlobalRendered.html.includes("background-color:#F1F5F9"), false);
-    assert.equal(normalGlobalRendered.html.includes("border-radius:12px"), false);
-    assert.ok(normalGlobalRendered.html.includes("<strong>DIGITAL TICKET ID:</strong>"));
-    assert.ok(normalGlobalRendered.html.includes("AWS26-NORM01"));
-    assert.ok(normalGlobalRendered.html.includes("https://tempdemodevansh.vercel.app/pass/norm"));
-    assert.ok(normalGlobalRendered.html.includes("background-color:#FFFFFF"));
+    assert.equal(normalGlobalRendered.html, "");
+    assert.equal(normalGlobalRendered.text, "Hi Devansh,\n\nSee you tomorrow at CloudCraft!");
+    assert.equal(normalGlobalRendered.text.includes("<"), false);
 
     const markedHtml = applyTemplateMailMode("<p><strong>Note:</strong> Bring your laptop.</p>", "normal");
     assert.equal(extractTemplateMailMode(markedHtml).mailMode, "normal");
@@ -352,11 +350,11 @@ describe("Email Template Engine & Exponential Backoff", () => {
       },
       theme: { mailStyle: "designed" },
     });
-    assert.equal(perTplNormal.html.includes("max-width:580px"), false);
-    assert.equal(perTplNormal.html.includes("<!--mail-style:"), false);
-    assert.ok(perTplNormal.html.includes("<strong>Note:</strong>"));
+    assert.equal(perTplNormal.html, "");
+    assert.equal(perTplNormal.text, "Note: Bring your laptop.");
+    assert.equal(perTplNormal.text.includes("<"), false);
 
-    // Post-Event Mailer: Feedback Form button/link + Certificate PDF attachment notice + Normal vs Designed
+    // Post-Event Mailer: Feedback Form button/link + Certificate PDF attachment notice + Pure Plain Text vs Designed
     const postFeedbackDesigned = renderPostEventEmail({
       subject: "Feedback & Cert – {{event_name}}",
       bodyText: "Hello {{attendee_name}},\n\nThanks for joining!",
@@ -390,10 +388,24 @@ describe("Email Template Engine & Exponential Backoff", () => {
       hasPdfAttachment: false,
       theme: { mailStyle: "normal" },
     });
-    assert.equal(postFeedbackNormal.html.includes("border-radius:12px"), false);
-    assert.equal(postFeedbackNormal.html.includes("PDF Certificate is attached"), false);
-    assert.ok(postFeedbackNormal.html.includes("<strong>Feedback Form:</strong>"));
-    assert.ok(postFeedbackNormal.html.includes("https://forms.gle/onlyfeedback"));
+    assert.equal(postFeedbackNormal.html, "");
+    assert.equal(
+      postFeedbackNormal.text,
+      "Hi Devansh,\n\nPlease share feedback.\n\nFeedback Form: https://forms.gle/onlyfeedback"
+    );
+    assert.equal(postFeedbackNormal.text.includes("<"), false);
+
+    // SMTP message options omit HTML completely for pure plain text delivery
+    const plainSmtpOpts = buildSmtpMessageOptions({
+      from: '"AWS Student Builder Group - LJIET" <awssbg_ljiet@ljku.edu.in>',
+      fromEmail: "awssbg_ljiet@ljku.edu.in",
+      to: "student@example.com",
+      subject: "Quick Update",
+      text: normalGlobalRendered.text,
+      html: normalGlobalRendered.html,
+    });
+    assert.equal("html" in plainSmtpOpts, false);
+    assert.equal(plainSmtpOpts.text, "Hi Devansh,\n\nSee you tomorrow at CloudCraft!");
 
     // Anti-spam sender alignment & plain-text generation
     assert.equal(sanitizeDisplayName("AWS STUDENT BUILDER GROUP"), "AWS Student Builder Group - LJIET");

@@ -121,7 +121,9 @@ export function htmlToPlainText(html: string): string {
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<\/(p|div|tr|h[1-6]|li|br\s*\/?)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6])>/gi, "\n\n")
+    .replace(/<\/(tr|li)>/gi, "\n")
     .replace(/<td[^>]*>/gi, " ")
     .replace(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
     .replace(/<[^>]+>/g, "")
@@ -447,22 +449,29 @@ export function renderEmailTemplate(params: {
   const renderedText = interpolateString(bodyText, variables, false);
 
   const isNormalMode = resolvedMode === "normal";
+  const hasCleanBodyHtml = Boolean(cleanBodyHtml && cleanBodyHtml.trim());
+
+  // Plain Text Only (0% Template): strictly plain text, no HTML tags, no injected cards/CTAs/shell
+  if (isNormalMode) {
+    const pureText = (
+      hasCleanBodyHtml
+        ? htmlToPlainText(interpolateString(cleanBodyHtml, variables, false))
+        : renderedText
+    ).trim();
+    return {
+      subject: renderedSubject,
+      text: pureText,
+      html: "",
+    };
+  }
+
   const resolvedCtaUrl = ctaUrl || variables.pass_url;
   const resolvedCtaLabel = ctaLabel || t.ctaLabel;
 
-  const hasCleanBodyHtml = Boolean(cleanBodyHtml && cleanBodyHtml.trim());
-  const interpolatedBodyForCheck = hasCleanBodyHtml
-    ? interpolateString(cleanBodyHtml, variables, false)
-    : renderedText;
-
   const ticketBoxHtml =
     t.showTicketBox && variables.ticket_id
-      ? isNormalMode
-        ? interpolatedBodyForCheck.includes(variables.ticket_id)
-          ? ""
-          : `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:14px 0 0 0;"><strong>${escapeHtml(t.ticketBoxLabel)}:</strong> ${escapeHtml(variables.ticket_id)}${variables.registration_id ? ` (Reg ID: ${escapeHtml(variables.registration_id)})` : ""}</p>`
-        : t.ticketBoxStyle === "dark-card"
-          ? `
+      ? t.ticketBoxStyle === "dark-card"
+        ? `
     <div style="background:${ticketBg};color:${ticketText};border-radius:12px;padding:18px 20px;margin:18px 0;text-align:center;">
       <div style="font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:${accent};font-weight:800;margin-bottom:6px;">
         ${escapeHtml(t.ticketBoxLabel)}
@@ -474,7 +483,7 @@ export function renderEmailTemplate(params: {
         Reg ID: ${escapeHtml(variables.registration_id)}
       </div>
     </div>`
-          : `
+        : `
     <div style="background:${ticketBg};border:1px solid #CBD5E1;border-radius:10px;padding:14px 16px;margin:16px 0;">
       <div style="font-size:11px;color:${mutedClr};font-weight:600;margin-bottom:4px;">
         ${escapeHtml(t.ticketBoxLabel)}
@@ -490,11 +499,7 @@ export function renderEmailTemplate(params: {
 
   const ctaHtml =
     t.showCtaButton && resolvedCtaUrl
-      ? isNormalMode
-        ? interpolatedBodyForCheck.includes(resolvedCtaUrl)
-          ? ""
-          : `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:10px 0 0 0;">${escapeHtml(resolvedCtaLabel)}: <a href="${escapeHtml(resolvedCtaUrl)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(resolvedCtaUrl)}</a></p>`
-        : `
+      ? `
     <div style="text-align:center;margin:20px 0 8px 0;">
       <a href="${escapeHtml(resolvedCtaUrl)}" style="display:inline-block;background:${ctaBg};color:${ctaClr};text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
         ${escapeHtml(resolvedCtaLabel)}
@@ -613,7 +618,24 @@ export function renderPostEventEmail(params: {
   const renderedSubject = interpolateString(subject, variables, false).trim();
   const baseText = interpolateString(bodyText, variables, false).trim();
 
-  // Convert body paragraphs with inline linkified feedback/certificate URLs if present
+  const textExtras: string[] = [];
+  if (cleanFeedback && !baseText.includes(cleanFeedback)) {
+    textExtras.push(`Feedback Form: ${cleanFeedback}`);
+  }
+  if (cleanCert && !baseText.includes(cleanCert)) {
+    textExtras.push(`Participation Certificate: ${cleanCert}`);
+  }
+  if (hasPdfAttachment) {
+    textExtras.push("Note: Your personalized PDF Certificate is attached to this email.");
+  }
+  const finalText = textExtras.length > 0 ? `${baseText}\n\n${textExtras.join("\n")}` : baseText;
+
+  // Plain Text Only (0% Template): zero HTML template or wrapper
+  if (resolvedMode === "normal") {
+    return { subject: renderedSubject, text: finalText, html: "" };
+  }
+
+  // Convert body paragraphs for Designed HTML Mail
   const paragraphsHtml = baseText
     .split(/\n{2,}/)
     .filter(Boolean)
@@ -627,27 +649,8 @@ export function renderPostEventEmail(params: {
     .join("\n");
 
   const extraBlocks: string[] = [];
-  const textExtras: string[] = [];
-
-  if (resolvedMode === "normal") {
-    if (cleanFeedback && !baseText.includes(cleanFeedback)) {
-      extraBlocks.push(
-        `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:14px 0 0 0;"><strong>Feedback Form:</strong> <a href="${escapeHtml(cleanFeedback)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanFeedback)}</a></p>`
-      );
-    }
-    if (cleanCert && !baseText.includes(cleanCert)) {
-      extraBlocks.push(
-        `<p style="font-size:14px;line-height:1.65;color:${bodyClr};margin:8px 0 0 0;"><strong>Participation Certificate:</strong> <a href="${escapeHtml(cleanCert)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanCert)}</a></p>`
-      );
-    }
-    if (hasPdfAttachment) {
-      extraBlocks.push(
-        `<p style="font-size:13px;line-height:1.5;color:#475569;margin:12px 0 0 0;"><em>Note: Your personalized PDF Certificate is attached to this email.</em></p>`
-      );
-    }
-  } else {
-    if (cleanFeedback) {
-      extraBlocks.push(`
+  if (cleanFeedback) {
+    extraBlocks.push(`
     <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:16px 18px;margin:18px 0 12px 0;text-align:center;">
       <div style="font-size:12px;font-weight:700;color:#0F172A;margin-bottom:10px;">
         Share Your Event Feedback
@@ -659,34 +662,22 @@ export function renderPostEventEmail(params: {
         Direct link: <a href="${escapeHtml(cleanFeedback)}" style="color:#0972D3;text-decoration:underline;">${escapeHtml(cleanFeedback)}</a>
       </div>
     </div>`);
-    }
-    if (cleanCert) {
-      extraBlocks.push(`
+  }
+  if (cleanCert) {
+    extraBlocks.push(`
     <div style="text-align:center;margin:14px 0 8px 0;">
       <a href="${escapeHtml(cleanCert)}" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:13px;padding:12px 24px;border-radius:10px;">
         Access Participation Certificate &rarr;
       </a>
     </div>`);
-    }
-    if (hasPdfAttachment) {
-      extraBlocks.push(`
+  }
+  if (hasPdfAttachment) {
+    extraBlocks.push(`
     <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:10px 14px;margin:14px 0 4px 0;font-size:12px;color:#065F46;text-align:center;font-weight:600;">
       Your personalized PDF Certificate is attached to this email.
     </div>`);
-    }
   }
 
-  if (cleanFeedback && !baseText.includes(cleanFeedback)) {
-    textExtras.push(`Feedback Form: ${cleanFeedback}`);
-  }
-  if (cleanCert && !baseText.includes(cleanCert)) {
-    textExtras.push(`Participation Certificate: ${cleanCert}`);
-  }
-  if (hasPdfAttachment) {
-    textExtras.push("Note: Your personalized PDF Certificate is attached to this email.");
-  }
-
-  const finalText = textExtras.length > 0 ? `${baseText}\n\n${textExtras.join("\n")}` : baseText;
   const html = wrapTransactionalEmailHtml({
     title: renderedSubject,
     heading: variables.event_name || "AWS Student Builder Group Event",
