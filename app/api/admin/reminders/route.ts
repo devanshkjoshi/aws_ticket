@@ -13,6 +13,7 @@ import {
   resolveBackgroundImageBuffer,
 } from "@/lib/pdf/generate-certificate-pdf";
 import { getCertificateTemplate } from "@/lib/services/certificate-service";
+import { getPostEventAttendeeCandidates } from "@/lib/services/post-event-status";
 import type {
   CertificateRecipientData,
   CertificateTemplateConfig,
@@ -36,60 +37,33 @@ export async function GET(request: NextRequest) {
     const eventId = request.nextUrl.searchParams.get("eventId") || "";
     const supabase = createAdminClient();
 
-    const { data: confirmedRows } = await supabase
-      .from("bookings")
-      .select("id, email, full_name, pass_category, event_id, passes(id, pass_code, pass_type_name, status, entry_status, entered_at)")
-      .eq("status", "CONFIRMED");
+    const [summary, { data: otherConfirmed }] = await Promise.all([
+      getPostEventAttendeeCandidates(supabase, eventId),
+      eventId
+        ? supabase
+            .from("bookings")
+            .select("email, full_name, event_id")
+            .eq("status", "CONFIRMED")
+            .neq("event_id", eventId)
+        : supabase.from("bookings").select("email, full_name, event_id").eq("status", "CONFIRMED"),
+    ]);
 
-    const rows = confirmedRows || [];
-    const currentHoldersMap = new Map<string, any>();
+    const currentEmails = new Set(summary.attendeesList.map((a) => a.email));
     const pastHoldersMap = new Map<string, string>();
-
-    for (const r of rows) {
+    for (const r of otherConfirmed || []) {
       const email = String(r.email || "").trim().toLowerCase();
-      if (!email) continue;
-      if (eventId && r.event_id === eventId) {
-        const passList = Array.isArray(r.passes) ? r.passes : r.passes ? [r.passes] : [];
-        const activePass = passList.find(
-          (p: any) => p && p.status !== "REVOKED" && p.status !== "CANCELLED"
-        );
-        if (!activePass) continue;
-        const isEntered = passList.some((p: any) => p?.entry_status === "ENTERED");
-        const existing = currentHoldersMap.get(email);
-        if (!existing || (isEntered && existing.entryStatus !== "ENTERED")) {
-          currentHoldersMap.set(email, {
-            bookingId: r.id,
-            fullName: r.full_name || "Builder",
-            email,
-            passCode: activePass.pass_code,
-            passCategory: activePass.pass_type_name || r.pass_category || "Builder Pass",
-            entryStatus: isEntered ? ("ENTERED" as const) : ("NOT_ENTERED" as const),
-            enteredAt: activePass.entered_at || null,
-          });
-        }
-      } else {
-        if (!pastHoldersMap.has(email)) {
-          pastHoldersMap.set(email, r.full_name || "Builder");
-        }
+      if (!email || currentEmails.has(email)) continue;
+      if (!pastHoldersMap.has(email)) {
+        pastHoldersMap.set(email, r.full_name || "Builder");
       }
     }
 
-    for (const email of currentHoldersMap.keys()) {
-      pastHoldersMap.delete(email);
-    }
-
-    const attendeesList = Array.from(currentHoldersMap.values()).sort((a, b) => {
-      if (a.entryStatus !== b.entryStatus) return a.entryStatus === "ENTERED" ? -1 : 1;
-      return String(a.fullName || "").localeCompare(String(b.fullName || ""));
-    });
-    const checkedInCount = attendeesList.filter((a) => a.entryStatus === "ENTERED").length;
-
     return NextResponse.json(
       {
-        ticketHoldersCount: attendeesList.length,
-        checkedInHoldersCount: checkedInCount,
+        ticketHoldersCount: summary.verifiedCount,
+        checkedInHoldersCount: summary.checkedInCount,
         pastTicketHoldersCount: pastHoldersMap.size,
-        attendeesList,
+        attendeesList: summary.attendeesList,
       },
       { headers: NO_STORE_HEADERS }
     );

@@ -16,6 +16,7 @@ import {
   getCertificateTemplate,
   saveCertificateTemplate,
 } from "@/lib/services/certificate-service";
+import { getPostEventAttendeeCandidates } from "@/lib/services/post-event-status";
 import type {
   CertificateRecipientData,
   CertificateTemplateConfig,
@@ -46,58 +47,12 @@ export async function GET(request: Request) {
     }
 
     const supabase = createAdminClient();
-    const { data: bookings } = await supabase
-      .from("bookings")
-      .select(
-        "id, full_name, email, enrollment_id, registration_code, department, college_institution, pass_category, passes(id, pass_code, pass_type_name, status, entry_status, entered_at)"
-      )
-      .eq("event_id", eventId)
-      .eq("status", "CONFIRMED")
-      .order("created_at", { ascending: false });
-
-    const seenVerified = new Map<string, any>();
-    let checkedInCount = 0;
-
-    for (const row of bookings || []) {
-      const email = String(row.email || "").trim().toLowerCase();
-      if (!email) continue;
-      const pass = Array.isArray(row.passes) ? row.passes[0] : row.passes;
-      if (!pass || pass.status === "REVOKED" || pass.status === "CANCELLED") continue;
-      const isEntered = pass.entry_status === "ENTERED";
-
-      const candidate = {
-        bookingId: row.id,
-        fullName: row.full_name,
-        email,
-        passCode: pass.pass_code,
-        passCategory: pass.pass_type_name || row.pass_category || "Builder Pass",
-        registrationId: row.registration_code || row.enrollment_id || pass.pass_code,
-        department: row.department || "",
-        collegeInstitution: row.college_institution || "LJIET",
-        entryStatus: isEntered ? ("ENTERED" as const) : ("NOT_ENTERED" as const),
-        enteredAt: pass.entered_at || null,
-      };
-
-      const existing = seenVerified.get(email);
-      if (!existing || (!existing.enteredAt && isEntered && existing.entryStatus !== "ENTERED")) {
-        seenVerified.set(email, candidate);
-      }
-    }
-
-    const allAttendees = Array.from(seenVerified.values()).sort((a, b) => {
-      if (a.entryStatus !== b.entryStatus) return a.entryStatus === "ENTERED" ? -1 : 1;
-      return String(a.fullName || "").localeCompare(String(b.fullName || ""));
-    });
-    const checkedInAttendees = allAttendees.filter((a) => a.entryStatus === "ENTERED");
-    checkedInCount = checkedInAttendees.length;
+    const summary = await getPostEventAttendeeCandidates(supabase, eventId);
 
     return NextResponse.json(
       {
         template,
-        checkedInCount,
-        verifiedCount: allAttendees.length,
-        checkedInAttendees,
-        attendeesList: allAttendees,
+        ...summary,
       },
       { headers: NO_STORE_HEADERS }
     );

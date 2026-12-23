@@ -29,6 +29,7 @@ import {
   computeNextDripDelayMs,
   formatDripCountdown,
 } from "../lib/email/drip-scheduler";
+import { getPostEventAttendeeCandidates } from "../lib/services/post-event-status";
 import {
   generateGoogleAppsScriptSnippet,
   generateGoogleSheetAppsScriptSnippet,
@@ -802,5 +803,105 @@ describe("Anti-Spam Email Drip Scheduler Helpers", () => {
     assert.equal(formatDripCountdown(28), "28s");
     assert.equal(formatDripCountdown(60), "1m");
     assert.equal(formatDripCountdown(95), "1m 35s");
+  });
+
+  it("tracks persisted Sent, Failed, and Pending certificate mail counts per event", async () => {
+    const os = await import("node:os");
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "aws-post-event-"));
+    const prevPath = process.env.LOCAL_DB_PATH;
+    process.env.LOCAL_DB_PATH = path.join(tmpDir, "db.json");
+
+    try {
+      const db = createLocalDbClient();
+      const { data: ev } = await db
+        .from("events")
+        .insert({ title: "CloudCraft", slug: "cloudcraft-test", is_active: true })
+        .select("*")
+        .single();
+
+      const { data: b1 } = await db
+        .from("bookings")
+        .insert({
+          event_id: ev.id,
+          full_name: "Aarav Shah",
+          email: "aarav@example.com",
+          status: "CONFIRMED",
+          payment_status: "VERIFIED",
+        })
+        .select("*")
+        .single();
+      const { data: b2 } = await db
+        .from("bookings")
+        .insert({
+          event_id: ev.id,
+          full_name: "Diya Mehta",
+          email: "diya@example.com",
+          status: "CONFIRMED",
+          payment_status: "VERIFIED",
+        })
+        .select("*")
+        .single();
+      const { data: b3 } = await db
+        .from("bookings")
+        .insert({
+          event_id: ev.id,
+          full_name: "Karan Patel",
+          email: "karan@example.com",
+          status: "CONFIRMED",
+          payment_status: "VERIFIED",
+        })
+        .select("*")
+        .single();
+
+      await db.from("passes").insert([
+        { booking_id: b1.id, event_id: ev.id, pass_code: "AWS26-C1", status: "ACTIVE", entry_status: "ENTERED" },
+        { booking_id: b2.id, event_id: ev.id, pass_code: "AWS26-C2", status: "ACTIVE", entry_status: "ENTERED" },
+        { booking_id: b3.id, event_id: ev.id, pass_code: "AWS26-C3", status: "ACTIVE", entry_status: "NOT_ENTERED" },
+      ]);
+
+      // Log initial ticket job email (should NOT count as certificate/post-event mail) and post-event mails
+      await db.from("email_logs").insert([
+        {
+          booking_id: b3.id,
+          event_id: ev.id,
+          email_job_id: "job-ticket-3",
+          recipient_email: b3.email,
+          status: "SENT",
+        },
+        {
+          booking_id: b1.id,
+          event_id: ev.id,
+          email_job_id: null,
+          recipient_email: b1.email,
+          status: "SENT",
+        },
+        {
+          booking_id: b2.id,
+          event_id: ev.id,
+          email_job_id: null,
+          recipient_email: b2.email,
+          status: "FAILED",
+          error_message: "550 Temporary bounce",
+        },
+      ]);
+
+      const summary = await getPostEventAttendeeCandidates(db, ev.id);
+      assert.equal(summary.verifiedCount, 3);
+      assert.equal(summary.checkedInCount, 2);
+      assert.equal(summary.sentCount, 1);
+      assert.equal(summary.failedCount, 1);
+      assert.equal(summary.pendingCount, 2);
+
+      const byEmail = new Map(summary.attendeesList.map((a) => [a.email, a]));
+      assert.equal(byEmail.get("aarav@example.com")?.certificateEmailStatus, "SENT");
+      assert.equal(byEmail.get("diya@example.com")?.certificateEmailStatus, "FAILED");
+      assert.equal(byEmail.get("diya@example.com")?.certificateEmailError, "550 Temporary bounce");
+      assert.equal(byEmail.get("karan@example.com")?.certificateEmailStatus, "PENDING");
+    } finally {
+      if (prevPath !== undefined) process.env.LOCAL_DB_PATH = prevPath;
+      else delete process.env.LOCAL_DB_PATH;
+    }
   });
 });

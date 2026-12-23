@@ -27,6 +27,7 @@ export interface DripQueueState {
   sentCount: number;
   failedCount: number;
   currentTarget: DripTargetItem | null;
+  nextTarget: DripTargetItem | null;
   phase: "sending" | "waiting" | "idle";
   waitRemainingSec: number;
   failures: Array<{ id: string; email: string; error: string }>;
@@ -38,6 +39,7 @@ const INITIAL_STATE: DripQueueState = {
   sentCount: 0,
   failedCount: 0,
   currentTarget: null,
+  nextTarget: null,
   phase: "idle",
   waitRemainingSec: 0,
   failures: [],
@@ -114,6 +116,7 @@ export function useDripQueue() {
         sentCount: 0,
         failedCount: 0,
         currentTarget: targets[0],
+        nextTarget: targets[1] || null,
         phase: "sending",
         waitRemainingSec: 0,
         failures: [],
@@ -129,10 +132,12 @@ export function useDripQueue() {
         if (stopRef.current || activeRunIdRef.current !== runId) break;
 
         const target = targets[i];
+        const nextUp = targets[i + 1] || null;
         setState((prev) => ({
           ...prev,
           status: "running",
           currentTarget: target,
+          nextTarget: nextUp,
           phase: "sending",
           waitRemainingSec: 0,
         }));
@@ -182,6 +187,7 @@ export function useDripQueue() {
           sentCount,
           failedCount,
           currentTarget: null,
+          nextTarget: null,
           phase: "idle",
           waitRemainingSec: 0,
           failures,
@@ -332,6 +338,7 @@ export const DripQueueStatusBanner: React.FC<DripQueueStatusBannerProps> = ({
   if (state.status === "idle") return null;
 
   const processed = state.sentCount + state.failedCount;
+  const pendingCount = Math.max(0, state.total - processed);
   const pct = state.total > 0 ? Math.min(100, Math.round((processed / state.total) * 100)) : 0;
   const active = state.status === "running" || state.status === "paused";
 
@@ -359,12 +366,12 @@ export const DripQueueStatusBanner: React.FC<DripQueueStatusBannerProps> = ({
           <span>
             {state.status === "running"
               ? state.phase === "waiting"
-                ? `Waiting ${formatDripCountdown(state.waitRemainingSec)} before next email...`
-                : `Sending to ${state.currentTarget?.label || state.currentTarget?.email}...`
+                ? `Next: ${state.nextTarget?.label || state.nextTarget?.email || "next attendee"} in ${formatDripCountdown(state.waitRemainingSec)}...`
+                : `Sending now to ${state.currentTarget?.label || state.currentTarget?.email}...`
               : state.status === "paused"
                 ? "Auto-Drip Queue Paused"
                 : state.status === "stopped"
-                  ? `Drip Queue Stopped (${state.sentCount} sent, ${state.failedCount} failed)`
+                  ? `Drip Queue Stopped (${state.sentCount} sent, ${pendingCount} pending, ${state.failedCount} failed)`
                   : `Drip Queue Finished (${state.sentCount} sent, ${state.failedCount} failed)`}
           </span>
         </div>
@@ -408,6 +415,26 @@ export const DripQueueStatusBanner: React.FC<DripQueueStatusBannerProps> = ({
         </div>
       </div>
 
+      {/* 4-Tile Live Queue Counters: Total | Sent | Pending | Failed */}
+      <div className="grid grid-cols-4 gap-2 text-center">
+        <div className={`rounded-lg px-2 py-1.5 border ${active ? "bg-slate-800/80 border-slate-700" : "bg-white/80 border-black/10"}`}>
+          <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-70">Total</div>
+          <div className="text-sm font-black">{state.total}</div>
+        </div>
+        <div className={`rounded-lg px-2 py-1.5 border ${active ? "bg-emerald-950/60 border-emerald-700/60 text-emerald-300" : "bg-emerald-100/70 border-emerald-200 text-emerald-800"}`}>
+          <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-80">Sent</div>
+          <div className="text-sm font-black">{state.sentCount}</div>
+        </div>
+        <div className={`rounded-lg px-2 py-1.5 border ${active ? "bg-amber-950/50 border-amber-700/60 text-amber-300" : "bg-amber-100/70 border-amber-200 text-amber-900"}`}>
+          <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-80">Pending</div>
+          <div className="text-sm font-black">{pendingCount}</div>
+        </div>
+        <div className={`rounded-lg px-2 py-1.5 border ${active ? "bg-red-950/50 border-red-700/60 text-red-300" : "bg-red-100/70 border-red-200 text-red-800"}`}>
+          <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-80">Failed</div>
+          <div className="text-sm font-black">{state.failedCount}</div>
+        </div>
+      </div>
+
       {/* Progress Bar */}
       <div className="space-y-1">
         <div className="w-full h-2 rounded-full bg-black/15 overflow-hidden">
@@ -418,10 +445,10 @@ export const DripQueueStatusBanner: React.FC<DripQueueStatusBannerProps> = ({
         </div>
         <div className="flex items-center justify-between text-[11px] opacity-85">
           <span>
-            Progress: <strong>{processed}</strong> / {state.total} ({pct}%)
+            Completed: <strong>{processed}</strong> / {state.total} ({pct}%)
           </span>
           <span>
-            Delivered: <strong>{state.sentCount}</strong> · Failed: <strong>{state.failedCount}</strong>
+            Remaining: <strong>{pendingCount}</strong>
           </span>
         </div>
       </div>

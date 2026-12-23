@@ -28,6 +28,9 @@ export interface CheckedInPreviewAttendee {
   passCode: string;
   passCategory?: string;
   entryStatus?: "ENTERED" | "NOT_ENTERED";
+  certificateEmailStatus?: "SENT" | "FAILED" | "PENDING";
+  certificateEmailSentAt?: string | null;
+  certificateEmailError?: string | null;
 }
 
 interface PostEventMailerCardProps {
@@ -72,9 +75,12 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   );
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [attendeeSearch, setAttendeeSearch] = useState("");
-  const [entryFilter, setEntryFilter] = useState<"all" | "entered" | "not_entered">("all");
+  const [entryFilter, setEntryFilter] = useState<
+    "all" | "entered" | "not_entered" | "pending" | "sent"
+  >("all");
   const [sendingRowId, setSendingRowId] = useState<string | null>(null);
   const [sentRowIds, setSentRowIds] = useState<Record<string, boolean>>({});
+  const [failedRowIds, setFailedRowIds] = useState<Record<string, string>>({});
   const [dripDelaySec, setDripDelaySec] = useState<number>(0);
   const [dripJitter, setDripJitter] = useState<boolean>(true);
   const dripQueue = useDripQueue();
@@ -123,6 +129,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   useEffect(() => {
     setSelectedBookingIds([]);
     setSentRowIds({});
+    setFailedRowIds({});
     setAttendeeSearch("");
     setEntryFilter("all");
   }, [eventId]);
@@ -134,12 +141,52 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
 
   const selectedSet = useMemo(() => new Set(selectedBookingIds), [selectedBookingIds]);
 
+  const getEffectiveMailStatus = (a: CheckedInPreviewAttendee): "SENT" | "FAILED" | "PENDING" => {
+    if (sentRowIds[a.bookingId]) return "SENT";
+    if (failedRowIds[a.bookingId]) return "FAILED";
+    return a.certificateEmailStatus || "PENDING";
+  };
+
+  const activeAudienceCandidates = useMemo(() => {
+    if (audience === "selective") {
+      return selectedBookingIds.length > 0
+        ? allCandidates.filter((a) => selectedSet.has(a.bookingId))
+        : allCandidates;
+    }
+    if (audience === "checked_in") {
+      return allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED");
+    }
+    return allCandidates;
+  }, [audience, allCandidates, selectedBookingIds.length, selectedSet]);
+
+  const liveCounts = useMemo(() => {
+    let sent = 0;
+    let failed = 0;
+    let pending = 0;
+    for (const a of activeAudienceCandidates) {
+      const st = getEffectiveMailStatus(a);
+      if (st === "SENT") sent++;
+      else if (st === "FAILED") failed++;
+      else pending++;
+    }
+    return {
+      total: activeAudienceCandidates.length,
+      sent,
+      failed,
+      pending: pending + failed,
+      unsentOnly: pending,
+    };
+  }, [activeAudienceCandidates, sentRowIds, failedRowIds]);
+
   const filteredCandidates = useMemo(() => {
     const q = attendeeSearch.trim().toLowerCase();
     return allCandidates.filter((a) => {
       const status = a.entryStatus || "ENTERED";
+      const mailStatus = getEffectiveMailStatus(a);
       if (entryFilter === "entered" && status !== "ENTERED") return false;
       if (entryFilter === "not_entered" && status === "ENTERED") return false;
+      if (entryFilter === "pending" && mailStatus === "SENT") return false;
+      if (entryFilter === "sent" && mailStatus !== "SENT") return false;
       if (!q) return true;
       return (
         String(a.fullName || "").toLowerCase().includes(q) ||
@@ -147,7 +194,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         String(a.passCode || "").toLowerCase().includes(q)
       );
     });
-  }, [allCandidates, attendeeSearch, entryFilter]);
+  }, [allCandidates, attendeeSearch, entryFilter, sentRowIds, failedRowIds]);
 
   const toggleSelectBooking = (bookingId: string) => {
     setSelectedBookingIds((prev) =>
@@ -285,15 +332,25 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       });
       const data = await res.json();
       if (!res.ok || data.sentCount === 0) {
+        const errText = data.error || data.message || "Failed to send email.";
+        setFailedRowIds((prev) => ({ ...prev, [bookingId]: errText }));
         return {
           ok: false,
-          error: data.error || data.message || "Failed to send email.",
+          error: errText,
         };
       }
       setSentRowIds((prev) => ({ ...prev, [bookingId]: true }));
+      setFailedRowIds((prev) => {
+        if (!prev[bookingId]) return prev;
+        const copy = { ...prev };
+        delete copy[bookingId];
+        return copy;
+      });
       return { ok: true, message: data.message };
     } catch (err: any) {
-      return { ok: false, error: err?.message || "Failed sending email." };
+      const errText = err?.message || "Failed sending email.";
+      setFailedRowIds((prev) => ({ ...prev, [bookingId]: errText }));
+      return { ok: false, error: errText };
     }
   };
 
@@ -345,13 +402,13 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
             ? allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED")
             : allCandidates;
 
-      const unsentTargets = pool.filter((a) => !sentRowIds[a.bookingId]);
+      const unsentTargets = pool.filter((a) => getEffectiveMailStatus(a) !== "SENT");
       if (unsentTargets.length === 0) {
         reportFeedback({
           type: "error",
           text:
             pool.length > 0
-              ? "All matching attendees have already been sent in this session."
+              ? "All matching attendees have already received this email! Use Selective -> Resend if you want to mail someone again."
               : "No loaded attendees match the selected audience.",
         });
         return;
@@ -565,6 +622,42 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         </button>
       </div>
 
+      {/* Live Delivery Counter Strip (Total | Sent | Pending | Failed) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="p-2.5 rounded-xl bg-white border border-border-subtle">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-content-muted">
+            {audience === "selective" && selectedBookingIds.length > 0 ? "Selected Total" : "Audience Total"}
+          </div>
+          <div className="text-base font-black text-content-primary">
+            {loadingCounts ? "..." : liveCounts.total}
+          </div>
+        </div>
+        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+            Already Sent
+          </div>
+          <div className="text-base font-black text-emerald-800">
+            {loadingCounts ? "..." : liveCounts.sent}
+          </div>
+        </div>
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            Pending (Remaining)
+          </div>
+          <div className="text-base font-black text-amber-900">
+            {loadingCounts ? "..." : liveCounts.pending}
+          </div>
+        </div>
+        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-red-700">
+            Failed
+          </div>
+          <div className="text-base font-black text-red-800">
+            {loadingCounts ? "..." : liveCounts.failed}
+          </div>
+        </div>
+      </div>
+
       {/* Personalized PDF Certificate Attachment Checkbox */}
       <label className="flex items-start gap-3 p-3.5 rounded-xl bg-white border border-emerald-200 cursor-pointer hover:border-emerald-400 transition-colors">
         <input
@@ -719,10 +812,18 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                 className="w-full bg-bg-elevated border border-border-default rounded-input pl-8 pr-3 py-1.5 text-xs"
               />
             </div>
-            <div className="flex items-center gap-1 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1 text-[11px]">
               {(
                 [
                   { id: "all", label: `All (${allCandidates.length})` },
+                  {
+                    id: "pending",
+                    label: `Pending (${allCandidates.filter((a) => getEffectiveMailStatus(a) !== "SENT").length})`,
+                  },
+                  {
+                    id: "sent",
+                    label: `Sent (${allCandidates.filter((a) => getEffectiveMailStatus(a) === "SENT").length})`,
+                  },
                   {
                     id: "entered",
                     label: `Scanned (${allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED").length})`,
@@ -763,7 +864,10 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
               {filteredCandidates.map((a) => {
                 const isChecked = selectedSet.has(a.bookingId);
                 const isRowSending = sendingRowId === a.bookingId;
-                const isRowSent = Boolean(sentRowIds[a.bookingId]);
+                const mailStatus = getEffectiveMailStatus(a);
+                const isRowSent = mailStatus === "SENT";
+                const isRowFailed = mailStatus === "FAILED";
+                const rowError = failedRowIds[a.bookingId] || a.certificateEmailError || undefined;
                 const isScanned = (a.entryStatus || "ENTERED") === "ENTERED";
 
                 return (
@@ -794,9 +898,20 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                           >
                             {isScanned ? "Scanned" : "Not Scanned"}
                           </span>
-                          {isRowSent && (
+                          {isRowSent ? (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-bold">
                               Sent ✓
+                            </span>
+                          ) : isRowFailed ? (
+                            <span
+                              title={rowError}
+                              className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9.5px] font-bold"
+                            >
+                              Failed
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9.5px] font-bold">
+                              Pending
                             </span>
                           )}
                         </div>
