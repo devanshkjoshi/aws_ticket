@@ -1,3 +1,5 @@
+import { extractVolunteerRole, isVolunteerRecord } from "./volunteer-import";
+
 export interface PostEventAttendeeCandidate {
   bookingId: string;
   fullName: string;
@@ -9,6 +11,8 @@ export interface PostEventAttendeeCandidate {
   collegeInstitution: string;
   entryStatus: "ENTERED" | "NOT_ENTERED";
   enteredAt: string | null;
+  isVolunteer: boolean;
+  volunteerRole: string;
   certificateEmailStatus: "SENT" | "FAILED" | "PENDING";
   certificateEmailSentAt: string | null;
   certificateEmailError: string | null;
@@ -19,6 +23,7 @@ export interface PostEventAttendeeSummary {
   checkedInAttendees: PostEventAttendeeCandidate[];
   checkedInCount: number;
   verifiedCount: number;
+  volunteerCount: number;
   sentCount: number;
   pendingCount: number;
   failedCount: number;
@@ -39,6 +44,7 @@ export async function getPostEventAttendeeCandidates(
       checkedInAttendees: [],
       checkedInCount: 0,
       verifiedCount: 0,
+      volunteerCount: 0,
       sentCount: 0,
       pendingCount: 0,
       failedCount: 0,
@@ -49,7 +55,7 @@ export async function getPostEventAttendeeCandidates(
     supabase
       .from("bookings")
       .select(
-        "id, full_name, email, enrollment_id, registration_code, department, college_institution, pass_category, passes(id, pass_code, pass_type_name, status, entry_status, entered_at)"
+        "id, full_name, email, enrollment_id, registration_code, department, college_institution, pass_category, custom_answers_json, passes(id, pass_code, pass_type_name, status, entry_status, entered_at)"
       )
       .eq("event_id", eventId)
       .eq("status", "CONFIRMED")
@@ -90,6 +96,8 @@ export async function getPostEventAttendeeCandidates(
     const pass = Array.isArray(row.passes) ? row.passes[0] : row.passes;
     if (!pass || pass.status === "REVOKED" || pass.status === "CANCELLED") continue;
     const isEntered = pass.entry_status === "ENTERED";
+    const isVol = isVolunteerRecord(row, pass);
+    const volRole = isVol ? extractVolunteerRole(row) : "";
     const mailLog = latestMailByBooking.get(String(row.id));
 
     const candidate: PostEventAttendeeCandidate = {
@@ -97,12 +105,18 @@ export async function getPostEventAttendeeCandidates(
       fullName: row.full_name || "Attendee",
       email,
       passCode: pass.pass_code,
-      passCategory: pass.pass_type_name || row.pass_category || "Builder Pass",
+      passCategory: isVol
+        ? volRole
+          ? `Volunteer (${volRole})`
+          : "Volunteer"
+        : pass.pass_type_name || row.pass_category || "Builder Pass",
       registrationId: row.registration_code || row.enrollment_id || pass.pass_code,
       department: row.department || "",
       collegeInstitution: row.college_institution || "LJIET",
       entryStatus: isEntered ? "ENTERED" : "NOT_ENTERED",
       enteredAt: pass.entered_at || null,
+      isVolunteer: isVol,
+      volunteerRole: volRole,
       certificateEmailStatus: mailLog ? mailLog.status : "PENDING",
       certificateEmailSentAt: mailLog ? mailLog.sentAt : null,
       certificateEmailError: mailLog ? mailLog.error : null,
@@ -119,7 +133,9 @@ export async function getPostEventAttendeeCandidates(
     return String(a.fullName || "").localeCompare(String(b.fullName || ""));
   });
 
-  const checkedInAttendees = attendeesList.filter((a) => a.entryStatus === "ENTERED");
+  const nonVolunteerAttendees = attendeesList.filter((a) => !a.isVolunteer);
+  const checkedInAttendees = nonVolunteerAttendees.filter((a) => a.entryStatus === "ENTERED");
+  const volunteerCount = attendeesList.filter((a) => a.isVolunteer).length;
   const sentCount = attendeesList.filter((a) => a.certificateEmailStatus === "SENT").length;
   const failedCount = attendeesList.filter((a) => a.certificateEmailStatus === "FAILED").length;
   const pendingCount = attendeesList.length - sentCount;
@@ -128,7 +144,8 @@ export async function getPostEventAttendeeCandidates(
     attendeesList,
     checkedInAttendees,
     checkedInCount: checkedInAttendees.length,
-    verifiedCount: attendeesList.length,
+    verifiedCount: nonVolunteerAttendees.length,
+    volunteerCount,
     sentCount,
     pendingCount,
     failedCount,

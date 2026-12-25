@@ -11,6 +11,8 @@ import {
   MessageSquareHeart,
   Search,
   Send,
+  ShieldCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 import type { CertificateTemplateConfig } from "@/lib/pdf/certificate-types";
@@ -20,6 +22,7 @@ import {
   DripQueueStatusBanner,
   useDripQueue,
 } from "./DripQueueBar";
+import { VolunteerImportModal } from "./VolunteerImportModal";
 
 export interface CheckedInPreviewAttendee {
   bookingId: string;
@@ -28,6 +31,8 @@ export interface CheckedInPreviewAttendee {
   passCode: string;
   passCategory?: string;
   entryStatus?: "ENTERED" | "NOT_ENTERED";
+  isVolunteer?: boolean;
+  volunteerRole?: string;
   certificateEmailStatus?: "SENT" | "FAILED" | "PENDING";
   certificateEmailSentAt?: string | null;
   certificateEmailError?: string | null;
@@ -38,6 +43,7 @@ interface PostEventMailerCardProps {
   eventTitle: string;
   checkedInCount: number;
   verifiedCount: number;
+  volunteerCount?: number;
   loadingCounts?: boolean;
   defaultAttachCertificatePdf?: boolean;
   showStudioLink?: boolean;
@@ -48,6 +54,7 @@ interface PostEventMailerCardProps {
   initialSubject?: string;
   initialBody?: string;
   onSubjectBodyChange?: (subject: string, body: string) => void;
+  onVolunteersImported?: () => void | Promise<void>;
   onFeedback?: (feedback: { type: "success" | "error"; text: string } | null) => void;
   disabled?: boolean;
 }
@@ -57,6 +64,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   eventTitle,
   checkedInCount,
   verifiedCount,
+  volunteerCount,
   loadingCounts = false,
   defaultAttachCertificatePdf = false,
   showStudioLink = true,
@@ -67,16 +75,18 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   initialSubject,
   initialBody,
   onSubjectBodyChange,
+  onVolunteersImported,
   onFeedback,
   disabled = false,
 }) => {
-  const [audience, setAudience] = useState<"checked_in" | "all_verified" | "selective">(
-    "checked_in"
-  );
+  const [audience, setAudience] = useState<
+    "checked_in" | "all_verified" | "volunteers" | "selective"
+  >("checked_in");
+  const [showVolunteerModal, setShowVolunteerModal] = useState(false);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [attendeeSearch, setAttendeeSearch] = useState("");
   const [entryFilter, setEntryFilter] = useState<
-    "all" | "entered" | "not_entered" | "pending" | "sent"
+    "all" | "entered" | "not_entered" | "volunteers" | "pending" | "sent"
   >("all");
   const [sendingRowId, setSendingRowId] = useState<string | null>(null);
   const [sentRowIds, setSentRowIds] = useState<Record<string, boolean>>({});
@@ -153,11 +163,24 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         ? allCandidates.filter((a) => selectedSet.has(a.bookingId))
         : allCandidates;
     }
-    if (audience === "checked_in") {
-      return allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED");
+    if (audience === "volunteers") {
+      return allCandidates.filter((a) => Boolean(a.isVolunteer));
     }
-    return allCandidates;
+    if (audience === "checked_in") {
+      return allCandidates.filter(
+        (a) => !a.isVolunteer && (a.entryStatus || "ENTERED") === "ENTERED"
+      );
+    }
+    return allCandidates.filter((a) => !a.isVolunteer);
   }, [audience, allCandidates, selectedBookingIds.length, selectedSet]);
+
+  const resolvedVolunteerCount = useMemo(
+    () =>
+      volunteerCount !== undefined
+        ? volunteerCount
+        : allCandidates.filter((a) => Boolean(a.isVolunteer)).length,
+    [volunteerCount, allCandidates]
+  );
 
   const liveCounts = useMemo(() => {
     let sent = 0;
@@ -183,6 +206,7 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     return allCandidates.filter((a) => {
       const status = a.entryStatus || "ENTERED";
       const mailStatus = getEffectiveMailStatus(a);
+      if (entryFilter === "volunteers" && !a.isVolunteer) return false;
       if (entryFilter === "entered" && status !== "ENTERED") return false;
       if (entryFilter === "not_entered" && status === "ENTERED") return false;
       if (entryFilter === "pending" && mailStatus === "SENT") return false;
@@ -212,8 +236,27 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
 
   const clearSelection = () => setSelectedBookingIds([]);
 
-  const applyPreset = (preset: "both" | "certificate" | "feedback") => {
-    if (preset === "both") {
+  const applyPreset = (preset: "both" | "certificate" | "volunteer" | "feedback") => {
+    if (preset === "volunteer") {
+      setAudience("volunteers");
+      setAttachCertificatePdf(true);
+      const nextSub = "Certificate of Appreciation (Volunteer) – {{event_name}}";
+      const nextBody = [
+        "Hello {{attendee_name}},",
+        "",
+        "Thank you for volunteering and helping us make {{event_name}} a huge success!",
+        "",
+        "Your personalized Volunteer Certificate ({{pass_category}}) is attached to this email in appreciation of your efforts.",
+        "",
+        "Volunteer ID: {{ticket_id}}",
+        "",
+        "Keep building,",
+        "AWS Student Builder Group – LJIET",
+      ].join("\n");
+      setSubject(nextSub);
+      setBody(nextBody);
+      onSubjectBodyChange?.(nextSub, nextBody);
+    } else if (preset === "both") {
       setAttachCertificatePdf(true);
       const nextSub = "Your Certificate & Feedback – {{event_name}}";
       const nextBody = [
@@ -398,9 +441,13 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
       const pool =
         audience === "selective"
           ? allCandidates.filter((a) => selectedSet.has(a.bookingId))
-          : audience === "checked_in"
-            ? allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED")
-            : allCandidates;
+          : audience === "volunteers"
+            ? allCandidates.filter((a) => Boolean(a.isVolunteer))
+            : audience === "checked_in"
+              ? allCandidates.filter(
+                  (a) => !a.isVolunteer && (a.entryStatus || "ENTERED") === "ENTERED"
+                )
+              : allCandidates.filter((a) => !a.isVolunteer);
 
       const unsentTargets = pool.filter((a) => getEffectiveMailStatus(a) !== "SENT");
       if (unsentTargets.length === 0) {
@@ -445,9 +492,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
     const targetCount =
       audience === "selective"
         ? selectedBookingIds.length
-        : audience === "checked_in"
-          ? checkedInCount
-          : verifiedCount;
+        : audience === "volunteers"
+          ? resolvedVolunteerCount
+          : audience === "checked_in"
+            ? checkedInCount
+            : verifiedCount;
     const summaryParts = [
       attachCertificatePdf ? "personalized PDF certificates" : null,
       feedbackUrl.trim() ? "feedback form link" : null,
@@ -460,9 +509,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         `Send post-event email${summaryParts ? ` (${summaryParts})` : ""} for "${eventTitle}" to ${targetCount} ${
           audience === "selective"
             ? "selected attendee(s)"
-            : audience === "checked_in"
-              ? "checked-in (scanned) attendee(s)"
-              : "confirmed ticket holder(s)"
+            : audience === "volunteers"
+              ? "tagged volunteer(s)"
+              : audience === "checked_in"
+                ? "checked-in (scanned) attendee(s)"
+                : "confirmed ticket holder(s)"
         }?`
       )
     ) {
@@ -509,9 +560,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
   const targetCount =
     audience === "selective"
       ? selectedBookingIds.length
-      : audience === "checked_in"
-        ? checkedInCount
-        : verifiedCount;
+      : audience === "volunteers"
+        ? resolvedVolunteerCount
+        : audience === "checked_in"
+          ? checkedInCount
+          : verifiedCount;
   const busy = disabled || sendingBatch || sendingTest || Boolean(sendingRowId) || dripQueue.isActive;
 
   return (
@@ -555,11 +608,28 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => applyPreset("volunteer")}
+            className="px-2.5 py-1 rounded-input bg-purple-50 border border-purple-200 text-[10px] font-bold text-purple-800 hover:bg-purple-100 inline-flex items-center gap-1"
+          >
+            <ShieldCheck className="w-3 h-3" />
+            Volunteer Preset
+          </button>
+          <button
+            type="button"
             onClick={() => applyPreset("feedback")}
             className="px-2.5 py-1 rounded-input bg-white border border-sky-200 text-[10px] font-bold text-accent-secondary hover:bg-sky-50 inline-flex items-center gap-1"
           >
             <MessageSquareHeart className="w-3 h-3" />
             Feedback Preset
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowVolunteerModal(true)}
+            disabled={!eventId || eventId === "DEFAULT"}
+            className="px-2.5 py-1 rounded-input bg-purple-700 hover:bg-purple-800 text-white text-[10px] font-extrabold inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <UserPlus className="w-3 h-3" />
+            + Bulk Import Volunteers
           </button>
         </div>
       </div>
@@ -604,6 +674,19 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
         >
           <Users className="w-3.5 h-3.5" />
           <span>All Confirmed Holders ({loadingCounts ? "..." : verifiedCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAudience("volunteers")}
+          className={`px-3 py-1.5 rounded-input border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+            audience === "volunteers"
+              ? "bg-purple-700 border-purple-700 text-white"
+              : "bg-white border-purple-200 text-purple-800 hover:bg-purple-50"
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Volunteers Only ({loadingCounts ? "..." : resolvedVolunteerCount})</span>
         </button>
 
         <button
@@ -825,6 +908,10 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                     label: `Sent (${allCandidates.filter((a) => getEffectiveMailStatus(a) === "SENT").length})`,
                   },
                   {
+                    id: "volunteers",
+                    label: `Volunteers (${allCandidates.filter((a) => Boolean(a.isVolunteer)).length})`,
+                  },
+                  {
                     id: "entered",
                     label: `Scanned (${allCandidates.filter((a) => (a.entryStatus || "ENTERED") === "ENTERED").length})`,
                   },
@@ -889,6 +976,11 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                           <span className="font-bold text-content-primary truncate">
                             {a.fullName}
                           </span>
+                          {a.isVolunteer && (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-100 border border-purple-300 text-purple-800 text-[9.5px] font-extrabold uppercase">
+                              Volunteer{a.volunteerRole ? ` · ${a.volunteerRole}` : ""}
+                            </span>
+                          )}
                           <span
                             className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
                               isScanned
@@ -941,6 +1033,75 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      ) : audience === "volunteers" ? (
+        <div className="p-3.5 rounded-xl bg-white border border-purple-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-black text-purple-900 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-purple-700" />
+              <span>Tagged Volunteers ({resolvedVolunteerCount})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowVolunteerModal(true)}
+              disabled={!eventId || eventId === "DEFAULT"}
+              className="px-3 py-1 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-45"
+            >
+              <UserPlus className="w-3 h-3" /> Bulk Import Volunteers
+            </button>
+          </div>
+          {allCandidates.filter((a) => Boolean(a.isVolunteer)).length === 0 ? (
+            <p className="text-xs text-content-muted">
+              No volunteers imported for this event yet. Click <strong>+ Bulk Import Volunteers</strong> above (or use Excel/CSV Import) to add &amp; auto-tag your volunteer team!
+            </p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto divide-y divide-border-subtle border border-border-subtle rounded-lg">
+              {allCandidates
+                .filter((a) => Boolean(a.isVolunteer))
+                .map((v) => {
+                  const st = getEffectiveMailStatus(v);
+                  return (
+                    <div
+                      key={v.bookingId}
+                      className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-content-primary truncate">{v.fullName}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9.5px] font-bold uppercase">
+                            Volunteer{v.volunteerRole ? ` · ${v.volunteerRole}` : ""}
+                          </span>
+                          {st === "SENT" ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9.5px] font-bold">
+                              Sent ✓
+                            </span>
+                          ) : st === "FAILED" ? (
+                            <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9.5px] font-bold">
+                              Failed
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9.5px] font-bold">
+                              Pending
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-content-muted truncate">
+                          {v.email} · <span className="font-mono">{v.passCode}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy || !eventId || eventId === "DEFAULT"}
+                        onClick={() => void handleSendSingleAttendee(v)}
+                        className="px-2.5 py-1 rounded bg-purple-700 hover:bg-purple-800 text-white text-[10.5px] font-bold shrink-0 disabled:opacity-45"
+                      >
+                        {sendingRowId === v.bookingId ? "Sending..." : st === "SENT" ? "Resend" : "Send Now"}
+                      </button>
+                    </div>
+                  );
+                })}
             </div>
           )}
         </div>
@@ -1028,13 +1189,30 @@ export const PostEventMailerCard: React.FC<PostEventMailerCardProps> = ({
                 : `Send to ${targetCount} ${
                     audience === "selective"
                       ? "Selected Attendees"
-                      : audience === "checked_in"
-                        ? "Scanned Attendees"
-                        : "Verified Holders"
+                      : audience === "volunteers"
+                        ? "Tagged Volunteers"
+                        : audience === "checked_in"
+                          ? "Scanned Attendees"
+                          : "Verified Holders"
                   }${attachCertificatePdf ? " + PDF Cert" : ""}`}
           </span>
         </button>
       </div>
+
+      <VolunteerImportModal
+        open={showVolunteerModal}
+        eventId={eventId}
+        eventTitle={eventTitle}
+        onClose={() => setShowVolunteerModal(false)}
+        onImported={async (res) => {
+          setAudience("volunteers");
+          await onVolunteersImported?.();
+          reportFeedback({
+            type: "success",
+            text: `Imported ${res.inserted} volunteer(s) with direct Volunteer tag (${res.skippedDuplicates} skipped). Ready under Volunteers Only!`,
+          });
+        }}
+      />
     </div>
   );
 };

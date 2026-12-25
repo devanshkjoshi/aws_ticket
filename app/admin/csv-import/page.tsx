@@ -15,6 +15,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   MailCheck,
+  ShieldCheck,
+  Award,
 } from "lucide-react";
 
 type WizardStep = "upload" | "preview" | "results";
@@ -25,6 +27,8 @@ export default function ExcelCsvImportPage() {
   const [history, setHistory] = useState<any[]>([]);
   const [limits, setLimits] = useState({ maxFileSizeMb: 10, maxRowsPerImport: 5000 });
 
+  const [importType, setImportType] = useState<"attendee" | "volunteer">("attendee");
+  const [pastedVolunteers, setPastedVolunteers] = useState("");
   const [step, setStep] = useState<WizardStep>("upload");
   const [eventId, setEventId] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -70,6 +74,7 @@ export default function ExcelCsvImportPage() {
     const fd = new FormData();
     fd.append("action", action);
     fd.append("eventId", eventId);
+    fd.append("importType", importType);
     fd.append("file", file);
     if (mappingOverride && Object.keys(mappingOverride).length > 0) {
       fd.append("columnMapping", JSON.stringify(mappingOverride));
@@ -152,6 +157,7 @@ export default function ExcelCsvImportPage() {
         body: JSON.stringify({
           action: "preview",
           eventId,
+          importType,
           googleSheetUrl: cleanUrl,
         }),
       });
@@ -172,8 +178,48 @@ export default function ExcelCsvImportPage() {
     }
   };
 
+  const handlePastedVolunteerPreview = async () => {
+    setError(null);
+    if (!eventId) {
+      setError("Please select an Event first.");
+      return;
+    }
+    if (!pastedVolunteers.trim()) {
+      setError("Paste at least one volunteer line (e.g. Aarav Shah, aarav@ljku.edu.in, Stage Lead).");
+      return;
+    }
+    setSelectedFile(null);
+    setActiveSheetUrl("");
+    setFilename("pasted-volunteers.csv");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/csv-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "preview",
+          eventId,
+          importType: "volunteer",
+          pastedText: pastedVolunteers,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to parse volunteer list.");
+      const suggested = json.preview?.suggestedMapping || {};
+      setPreview(json.preview);
+      setHeaders(json.preview?.headers || []);
+      setColumnMapping(suggested);
+      setShowMapping(false);
+      setStep("preview");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const reRunPreviewWithMapping = async () => {
-    if (!selectedFile && !activeSheetUrl) return;
+    if (!selectedFile && !activeSheetUrl && !pastedVolunteers.trim()) return;
     setError(null);
     setBusy(true);
     try {
@@ -188,7 +234,9 @@ export default function ExcelCsvImportPage() {
             body: JSON.stringify({
               action: "preview",
               eventId,
-              googleSheetUrl: activeSheetUrl,
+              importType,
+              googleSheetUrl: activeSheetUrl || undefined,
+              pastedText: !activeSheetUrl ? pastedVolunteers : undefined,
               columnMapping,
             }),
           });
@@ -204,7 +252,7 @@ export default function ExcelCsvImportPage() {
   };
 
   const confirmImport = async () => {
-    if (!selectedFile && !activeSheetUrl) return;
+    if (!selectedFile && !activeSheetUrl && !pastedVolunteers.trim()) return;
     setError(null);
     setBusy(true);
     try {
@@ -219,8 +267,10 @@ export default function ExcelCsvImportPage() {
             body: JSON.stringify({
               action: "confirm",
               eventId,
-              googleSheetUrl: activeSheetUrl,
-              filename: "google-sheet-import.csv",
+              importType,
+              googleSheetUrl: activeSheetUrl || undefined,
+              pastedText: !activeSheetUrl ? pastedVolunteers : undefined,
+              filename: activeSheetUrl ? "google-sheet-import.csv" : "pasted-volunteers.csv",
               columnMapping,
               importMode,
               allowSameFileRetry,
@@ -266,20 +316,80 @@ export default function ExcelCsvImportPage() {
 
         <div className="flex flex-wrap items-center gap-2 self-start">
           <a
-            href="/api/admin/csv-import?action=xlsx_template"
+            href={
+              importType === "volunteer"
+                ? "/api/admin/csv-import?action=volunteer_xlsx_template"
+                : "/api/admin/csv-import?action=xlsx_template"
+            }
             className="px-3.5 py-2 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Excel Template (.xlsx)</span>
+            <span>{importType === "volunteer" ? "Volunteer Excel (.xlsx)" : "Excel Template (.xlsx)"}</span>
           </a>
           <a
-            href="/api/admin/csv-import?action=template"
+            href={
+              importType === "volunteer"
+                ? "/api/admin/csv-import?action=volunteer_template"
+                : "/api/admin/csv-import?action=template"
+            }
             className="px-3 py-2 rounded-input bg-white border border-border-default hover:border-accent-primary text-xs font-bold inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5 text-content-muted" />
             <span>CSV</span>
           </a>
         </div>
+      </div>
+
+      {/* Attendee vs Bulk Volunteer Import Selector */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setImportType("attendee");
+            setStep("upload");
+            setError(null);
+          }}
+          className={`p-3.5 rounded-card border text-left transition-all flex items-start gap-3 ${
+            importType === "attendee"
+              ? "bg-white border-accent-primary ring-1 ring-accent-primary shadow-subtle"
+              : "bg-white/70 border-border-default hover:border-border-strong"
+          }`}
+        >
+          <FileSpreadsheet className="w-5 h-5 text-accent-primary shrink-0 mt-0.5" />
+          <div>
+            <div className="text-xs font-black text-content-primary">Standard Attendee Import</div>
+            <div className="text-[11px] text-content-muted">
+              Imports student/event registrations to Pending Verification before ticket email dispatch.
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setImportType("volunteer");
+            setStep("upload");
+            setError(null);
+          }}
+          className={`p-3.5 rounded-card border text-left transition-all flex items-start gap-3 ${
+            importType === "volunteer"
+              ? "bg-purple-50/70 border-purple-500 ring-1 ring-purple-500 shadow-subtle"
+              : "bg-white/70 border-border-default hover:border-purple-300"
+          }`}
+        >
+          <ShieldCheck className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
+          <div>
+            <div className="text-xs font-black text-purple-950 flex items-center gap-1.5">
+              <span>Bulk Volunteer Import</span>
+              <span className="px-1.5 py-0.5 rounded bg-purple-100 border border-purple-300 text-[9.5px] font-extrabold text-purple-800 uppercase">
+                Direct Volunteer Tag
+              </span>
+            </div>
+            <div className="text-[11px] text-purple-900/75">
+              Auto-tags every row as <strong>Volunteer</strong> (confirmed immediately) so you can send Volunteer Certificates in 1 click.
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* Simple 3-Step Indicator */}
@@ -419,6 +529,39 @@ export default function ExcelCsvImportPage() {
               </button>
             </div>
           </div>
+
+          {importType === "volunteer" && (
+            <div className="pt-4 border-t border-border-subtle space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-purple-950">
+                    Or Paste Volunteer Names &amp; Emails Directly
+                  </p>
+                  <p className="text-[11px] text-content-muted">
+                    One per line: <code className="font-mono">Full Name, Email, Volunteer Role (optional)</code>
+                  </p>
+                </div>
+              </div>
+              <textarea
+                rows={4}
+                value={pastedVolunteers}
+                onChange={(e) => setPastedVolunteers(e.target.value)}
+                placeholder={[
+                  "Aarav Shah, aarav.shah@ljku.edu.in, Registration Desk",
+                  "Diya Mehta, diya.mehta@ljku.edu.in, Stage Lead",
+                ].join("\n")}
+                className="w-full px-3 py-2 rounded-input border border-purple-200 bg-purple-50/20 font-mono text-xs"
+              />
+              <button
+                type="button"
+                disabled={busy || !pastedVolunteers.trim()}
+                onClick={handlePastedVolunteerPreview}
+                className="px-4 py-2 rounded-input bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold disabled:opacity-50"
+              >
+                Preview Pasted Volunteers
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -561,10 +704,18 @@ export default function ExcelCsvImportPage() {
               type="button"
               disabled={busy}
               onClick={confirmImport}
-              className="px-5 py-2.5 rounded-input bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+              className={`px-5 py-2.5 rounded-input text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50 ${
+                importType === "volunteer"
+                  ? "bg-purple-700 hover:bg-purple-800"
+                  : "bg-emerald-600 hover:bg-emerald-700"
+              }`}
             >
               {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Import to Pending Queue</span>
+              <span>
+                {importType === "volunteer"
+                  ? "Confirm & Tag All as Volunteer"
+                  : "Import to Pending Queue"}
+              </span>
             </button>
           </div>
 
@@ -633,9 +784,15 @@ export default function ExcelCsvImportPage() {
           <div className="flex items-center gap-2 text-emerald-700">
             <CheckCircle2 className="w-6 h-6" />
             <div>
-              <h2 className="text-lg font-black">Import Saved — Ready for Admin Confirmation</h2>
+              <h2 className="text-lg font-black">
+                {importType === "volunteer"
+                  ? "Volunteers Imported & Tagged Directly"
+                  : "Import Saved — Ready for Admin Confirmation"}
+              </h2>
               <p className="text-xs text-content-muted">
-                No emails were sent yet. Review &amp; confirm attendees below to auto-generate QR codes and send your themed emails.
+                {importType === "volunteer"
+                  ? "All volunteers are marked Confirmed with the direct Volunteer tag. Send their Volunteer Certificates in 1 click!"
+                  : "No emails were sent yet. Review & confirm attendees below to auto-generate QR codes and send your themed emails."}
               </p>
             </div>
           </div>
@@ -662,13 +819,23 @@ export default function ExcelCsvImportPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/admin/pending-verification?source=CSV_IMPORT"
-              className="px-5 py-2.5 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-2"
-            >
-              <MailCheck className="w-4 h-4" />
-              <span>Confirm &amp; Send QR Emails Now &rarr;</span>
-            </Link>
+            {importType === "volunteer" ? (
+              <Link
+                href="/admin/certificates"
+                className="px-5 py-2.5 rounded-input bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold inline-flex items-center gap-2"
+              >
+                <Award className="w-4 h-4" />
+                <span>Send Volunteer Certificates Now &rarr;</span>
+              </Link>
+            ) : (
+              <Link
+                href="/admin/pending-verification?source=CSV_IMPORT"
+                className="px-5 py-2.5 rounded-input bg-accent-primary hover:bg-accent-primary-hover text-[#16191F] text-xs font-extrabold inline-flex items-center gap-2"
+              >
+                <MailCheck className="w-4 h-4" />
+                <span>Confirm &amp; Send QR Emails Now &rarr;</span>
+              </Link>
+            )}
             {importResult.reportCsv && (
               <button
                 type="button"

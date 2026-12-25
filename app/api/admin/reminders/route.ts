@@ -14,6 +14,7 @@ import {
 } from "@/lib/pdf/generate-certificate-pdf";
 import { getCertificateTemplate } from "@/lib/services/certificate-service";
 import { getPostEventAttendeeCandidates } from "@/lib/services/post-event-status";
+import { extractVolunteerRole, isVolunteerRecord } from "@/lib/services/volunteer-import";
 import type {
   CertificateRecipientData,
   CertificateTemplateConfig,
@@ -62,6 +63,7 @@ export async function GET(request: NextRequest) {
       {
         ticketHoldersCount: summary.verifiedCount,
         checkedInHoldersCount: summary.checkedInCount,
+        volunteerHoldersCount: summary.volunteerCount,
         pastTicketHoldersCount: pastHoldersMap.size,
         attendeesList: summary.attendeesList,
       },
@@ -198,7 +200,8 @@ export async function POST(request: NextRequest) {
         ? selectedBookingIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
         : [];
       const isSelectiveMode = audience === "selective" || cleanSelectedIds.length > 0;
-      const onlyCheckedIn = !isSelectiveMode && audience !== "all_verified";
+      const isVolunteersMode = !isSelectiveMode && audience === "volunteers";
+      const onlyCheckedIn = !isSelectiveMode && !isVolunteersMode && audience !== "all_verified";
 
       if (audience === "selective" && cleanSelectedIds.length === 0) {
         return NextResponse.json(
@@ -323,7 +326,7 @@ export async function POST(request: NextRequest) {
       const { data: rows } = await supabase
         .from("bookings")
         .select(
-          "id, full_name, email, enrollment_id, registration_code, department, college_institution, pass_category, amount, passes(id, pass_code, pass_type_name, status, entry_status)"
+          "id, full_name, email, enrollment_id, registration_code, department, college_institution, pass_category, custom_answers_json, amount, passes(id, pass_code, pass_type_name, status, entry_status)"
         )
         .eq("event_id", ev.id)
         .eq("status", "CONFIRMED");
@@ -337,9 +340,13 @@ export async function POST(request: NextRequest) {
         if (selectedIdSet && !selectedIdSet.has(String(r.id))) continue;
         const pass = Array.isArray(r.passes) ? r.passes[0] : r.passes;
         if (!pass || pass.status === "REVOKED" || pass.status === "CANCELLED") continue;
+        const isVol = isVolunteerRecord(r, pass);
+        if (isVolunteersMode && !isVol) continue;
+        if (!isSelectiveMode && !isVolunteersMode && isVol) continue;
         if (onlyCheckedIn && pass.entry_status !== "ENTERED") continue;
         if (!deduped.has(email)) {
           const regId = r.registration_code || r.enrollment_id || pass.pass_code;
+          const volRole = isVol ? extractVolunteerRole(r) : "";
           deduped.set(email, {
             bookingId: r.id,
             toEmail: email,
@@ -347,9 +354,14 @@ export async function POST(request: NextRequest) {
             registrationId: regId,
             passId: pass.id,
             passCode: pass.pass_code,
-            passCategory: pass.pass_type_name || r.pass_category || "Builder Pass",
+            passCategory: isVol
+              ? volRole
+                ? `Volunteer (${volRole})`
+                : "Volunteer"
+              : pass.pass_type_name || r.pass_category || "Builder Pass",
             department: r.department || "",
             collegeInstitution: r.college_institution || "LJIET",
+            isVolunteer: isVol,
           });
         }
       }
@@ -360,9 +372,11 @@ export async function POST(request: NextRequest) {
           {
             error: isSelectiveMode
               ? "None of the selected attendees were found as confirmed pass holders for this event."
-              : onlyCheckedIn
-                ? "No checked-in (scanned) attendees found yet for this event."
-                : "No confirmed ticket holders found for this event.",
+              : isVolunteersMode
+                ? "No tagged volunteers found for this event yet. Use Bulk Import Volunteers first."
+                : onlyCheckedIn
+                  ? "No checked-in (scanned) attendees found yet for this event."
+                  : "No confirmed ticket holders found for this event.",
           },
           { status: 400 }
         );
@@ -402,11 +416,13 @@ export async function POST(request: NextRequest) {
                 feedbackUrl: cleanFeedback,
                 certificateUrl: cleanCert,
                 hasPdfAttachment: wantPdfAttachment,
-                badgeText: wantPdfAttachment
-                  ? "✓ Attended · Certificate & Updates"
-                  : onlyCheckedIn
-                  ? "✓ Attended · Thank You"
-                  : "AWS SBG · Post-Event Update",
+                badgeText: isVolunteersMode
+                  ? "✓ Volunteer Appreciation · Certificate"
+                  : wantPdfAttachment
+                    ? "✓ Attended · Certificate & Updates"
+                    : onlyCheckedIn
+                      ? "✓ Attended · Thank You"
+                      : "AWS SBG · Post-Event Update",
                 badgeStyle: wantPdfAttachment ? "success" : "info",
                 theme: activeTheme,
                 mailStyleOverride: mailStyle,
@@ -493,9 +509,11 @@ export async function POST(request: NextRequest) {
           : `${targets.length} ${
               isSelectiveMode
                 ? "selected attendee(s)"
-                : onlyCheckedIn
-                  ? "checked-in attendees"
-                  : "verified holders"
+                : isVolunteersMode
+                  ? "tagged volunteer(s)"
+                  : onlyCheckedIn
+                    ? "checked-in attendees"
+                    : "verified holders"
             }`;
 
       return NextResponse.json(

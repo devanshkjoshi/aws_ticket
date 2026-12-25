@@ -9,6 +9,12 @@ import {
   CSV_SYSTEM_FIELDS,
   type CsvImportMode,
 } from "@/lib/services/csv-import";
+import {
+  executeVolunteerBulkImport,
+  generateVolunteerCsvTemplateString,
+  generateVolunteerExcelTemplateBuffer,
+  normalizePastedVolunteerListToCsv,
+} from "@/lib/services/volunteer-import";
 import { buildSafeCsv } from "@/lib/security/csv-sanitize";
 import { NO_STORE_HEADERS } from "@/lib/cache-revalidate";
 import {
@@ -25,6 +31,31 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const action = searchParams.get("action");
+
+  if (action === "volunteer_xlsx_template") {
+    const buf = await generateVolunteerExcelTemplateBuffer();
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="aws_sbg_volunteers_template.xlsx"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (action === "volunteer_template") {
+    const csv = generateVolunteerCsvTemplateString();
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="aws_sbg_volunteers_template.csv"',
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   if (action === "xlsx_template") {
     const buf = await generateExcelTemplateBuffer();
@@ -127,6 +158,7 @@ export async function POST(request: Request) {
     let csvText = "";
     let columnMapping: Record<string, string> | undefined;
     let importMode: string = "SKIP_DUPLICATES";
+    let importType: "attendee" | "volunteer" = "attendee";
     let allowSameFileRetry = false;
     let googleSheetUrl = "";
 
@@ -138,6 +170,7 @@ export async function POST(request: Request) {
       action = String(formData.get("action") || "preview");
       eventId = String(formData.get("eventId") || "");
       importMode = String(formData.get("importMode") || "SKIP_DUPLICATES");
+      importType = String(formData.get("importType") || "") === "volunteer" ? "volunteer" : "attendee";
       allowSameFileRetry = String(formData.get("allowSameFileRetry") || "") === "true";
 
       const rawMap = formData.get("columnMapping");
@@ -171,7 +204,13 @@ export async function POST(request: Request) {
         }
       } else {
         csvText = String(formData.get("csvText") || "");
-        filename = String(formData.get("filename") || filename);
+        const pastedText = String(formData.get("pastedText") || "");
+        if (!csvText && pastedText.trim()) {
+          csvText = normalizePastedVolunteerListToCsv(pastedText);
+          filename = "pasted-volunteers.csv";
+        } else {
+          filename = String(formData.get("filename") || filename);
+        }
         googleSheetUrl = String(formData.get("googleSheetUrl") || "");
       }
     } else {
@@ -183,9 +222,13 @@ export async function POST(request: Request) {
       googleSheetUrl = body.googleSheetUrl || "";
       columnMapping = body.columnMapping;
       importMode = body.importMode || "SKIP_DUPLICATES";
+      importType = body.importType === "volunteer" ? "volunteer" : "attendee";
       allowSameFileRetry = Boolean(body.allowSameFileRetry);
 
-      if (!csvText && googleSheetUrl) {
+      if (!csvText && typeof body.pastedText === "string" && body.pastedText.trim()) {
+        csvText = normalizePastedVolunteerListToCsv(body.pastedText);
+        filename = "pasted-volunteers.csv";
+      } else if (!csvText && googleSheetUrl) {
         const fetched = await fetchGoogleSheetAsCsv(googleSheetUrl);
         csvText = fetched.csvText;
         filename = `google-sheet-${fetched.spreadsheetId.slice(0, 8)}-${fetched.gid}.csv`;
@@ -231,20 +274,33 @@ export async function POST(request: Request) {
         ? (importMode as CsvImportMode)
         : "SKIP_DUPLICATES";
 
-      const result = await executeCsvImport({
-        eventId,
-        filename: String(filename).slice(0, 180),
-        csvText,
-        columnMapping: columnMapping || {},
-        importMode: mode,
-        allowSameFileRetry: Boolean(allowSameFileRetry),
-        admin: {
-          adminId: auth.ctx.adminId,
-          username: auth.ctx.username,
-          role: auth.ctx.role,
-          ipAddress: auth.ctx.ipAddress,
-        },
-      });
+      const adminActor = {
+        adminId: auth.ctx.adminId,
+        username: auth.ctx.username,
+        role: auth.ctx.role,
+        ipAddress: auth.ctx.ipAddress,
+      };
+
+      const result =
+        importType === "volunteer"
+          ? await executeVolunteerBulkImport({
+              eventId,
+              filename: String(filename).slice(0, 180),
+              csvText,
+              columnMapping: columnMapping || {},
+              importMode: mode,
+              allowSameFileRetry: Boolean(allowSameFileRetry),
+              admin: adminActor,
+            })
+          : await executeCsvImport({
+              eventId,
+              filename: String(filename).slice(0, 180),
+              csvText,
+              columnMapping: columnMapping || {},
+              importMode: mode,
+              allowSameFileRetry: Boolean(allowSameFileRetry),
+              admin: adminActor,
+            });
 
       return NextResponse.json({ success: true, result }, { headers: NO_STORE_HEADERS });
     }

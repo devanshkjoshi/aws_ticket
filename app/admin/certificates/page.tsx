@@ -26,6 +26,7 @@ export default function CertificatesStudioPage() {
   const [sampleName, setSampleName] = useState<string>("Devansh Joshi");
   const [checkedInCount, setCheckedInCount] = useState<number>(0);
   const [verifiedCount, setVerifiedCount] = useState<number>(0);
+  const [volunteerCount, setVolunteerCount] = useState<number>(0);
   const [checkedInAttendees, setCheckedInAttendees] = useState<any[]>([]);
   const [attendeesList, setAttendeesList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -58,6 +59,7 @@ export default function CertificatesStudioPage() {
         if (json.template) setTemplate(json.template);
         setCheckedInCount(Number(json.checkedInCount || 0));
         setVerifiedCount(Number(json.verifiedCount || 0));
+        setVolunteerCount(Number(json.volunteerCount || 0));
         setCheckedInAttendees(json.checkedInAttendees || []);
         setAttendeesList(json.attendeesList || json.checkedInAttendees || []);
       }
@@ -231,6 +233,7 @@ export default function CertificatesStudioPage() {
         eventTitle={activeEventTitle}
         checkedInCount={checkedInCount}
         verifiedCount={verifiedCount}
+        volunteerCount={volunteerCount}
         loadingCounts={loading}
         defaultAttachCertificatePdf={true}
         showStudioLink={false}
@@ -243,6 +246,7 @@ export default function CertificatesStudioPage() {
         onSubjectBodyChange={(emailSubject, emailBody) =>
           setTemplate((t) => ({ ...t, emailSubject, emailBody }))
         }
+        onVolunteersImported={() => loadCertificateState(selectedEventId)}
         onFeedback={setToast}
       />
       {/* Inline Rendered PDF Preview Modal */}

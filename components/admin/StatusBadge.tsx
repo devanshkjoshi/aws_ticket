@@ -125,3 +125,14 @@ export function EntryStatusBadge({ status }: { status?: string | null }) {
     </span>
   );
 }
+
+export function VolunteerTagBadge({ role }: { role?: string | null }) {
+  return (
+    <span
+      title={role ? `Volunteer Role: ${role}` : "Tagged Volunteer"}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-100 border border-purple-300 text-[10px] font-extrabold text-purple-800 uppercase tracking-wide"
+    >
+      Volunteer{role ? ` · ${role}` : ""}
+    </span>
+  );
+}

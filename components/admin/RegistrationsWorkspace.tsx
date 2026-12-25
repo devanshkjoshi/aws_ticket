@@ -26,7 +26,9 @@ import {
   EmailStatusBadge,
   SourceBadge,
   EntryStatusBadge,
+  VolunteerTagBadge,
 } from "./StatusBadge";
+import { extractVolunteerRole, isVolunteerRecord } from "@/lib/services/volunteer-import";
 import { RegistrationDetailDrawer } from "./RegistrationDetailDrawer";
 import { BulkProgressModal } from "./BulkProgressModal";
 import { TableRowsSkeleton } from "./AdminSkeletons";
@@ -893,8 +895,11 @@ export function RegistrationsWorkspace({
                         <div className="font-mono font-bold text-accent-secondary text-[11px]">
                           {reg.registration_code || reg.enrollment_id}
                         </div>
-                        <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
                           <SourceBadge source={reg.registration_source} />
+                          {isVolunteerRecord(reg, pass) && (
+                            <VolunteerTagBadge role={extractVolunteerRole(reg)} />
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-3">

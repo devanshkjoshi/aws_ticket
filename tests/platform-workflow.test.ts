@@ -31,6 +31,11 @@ import {
 } from "../lib/email/drip-scheduler";
 import { getPostEventAttendeeCandidates } from "../lib/services/post-event-status";
 import {
+  executeVolunteerBulkImport,
+  normalizePastedVolunteerListToCsv,
+  isVolunteerRecord,
+} from "../lib/services/volunteer-import";
+import {
   generateGoogleAppsScriptSnippet,
   generateGoogleSheetAppsScriptSnippet,
 } from "../lib/services/google-apps-script";
@@ -902,6 +907,86 @@ describe("Anti-Spam Email Drip Scheduler Helpers", () => {
     } finally {
       if (prevPath !== undefined) process.env.LOCAL_DB_PATH = prevPath;
       else delete process.env.LOCAL_DB_PATH;
+    }
+  });
+
+  it("bulk-imports volunteers with direct Volunteer tag and keeps regular attendee counts separate", async () => {
+    const os = await import("node:os");
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const tmpFile = path.join(os.tmpdir(), `aws-volunteers-test-${Date.now()}.json`);
+    const prevLocalDemo = process.env.LOCAL_DEMO_DB;
+    const prevPath = process.env.LOCAL_DB_PATH;
+    const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevPubKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+    process.env.LOCAL_DEMO_DB = "true";
+    process.env.LOCAL_DB_PATH = tmpFile;
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+    try {
+      const db = createLocalDbClient(tmpFile);
+      const { data: ev } = await db
+        .from("events")
+        .insert({ title: "CloudCraft", slug: "cloudcraft-vol", is_active: true })
+        .select("*")
+        .single();
+
+      // 1 regular scanned attendee
+      const { data: attBooking } = await db
+        .from("bookings")
+        .insert({
+          event_id: ev.id,
+          full_name: "Regular Attendee",
+          email: "attendee@example.com",
+          pass_category: "Builder Pass",
+          status: "CONFIRMED",
+          payment_status: "VERIFIED",
+        })
+        .select("*")
+        .single();
+      await db.from("passes").insert({
+        booking_id: attBooking.id,
+        event_id: ev.id,
+        pass_code: "AWS26-ATT1",
+        status: "ACTIVE",
+        entry_status: "ENTERED",
+      });
+
+      const pastedCsv = normalizePastedVolunteerListToCsv(
+        "Aarav Shah, aarav.vol@ljku.edu.in, Stage Lead\nDiya Mehta, diya.vol@ljku.edu.in, Registration Desk"
+      );
+      const res = await executeVolunteerBulkImport({
+        eventId: ev.id,
+        filename: "volunteers.csv",
+        csvText: pastedCsv,
+        columnMapping: {},
+        admin: { adminId: "adm-1", username: "lead_admin", role: "super_admin" },
+      });
+      assert.equal(res.inserted, 2);
+      assert.equal(res.failedRows, 0);
+
+      const summary = await getPostEventAttendeeCandidates(db, ev.id);
+      assert.equal(summary.verifiedCount, 1);
+      assert.equal(summary.checkedInCount, 1);
+      assert.equal(summary.volunteerCount, 2);
+
+      const vols = summary.attendeesList.filter((a) => a.isVolunteer);
+      assert.equal(vols.length, 2);
+      assert.equal(isVolunteerRecord({ pass_category: "Volunteer" }), true);
+      assert.equal(vols.find((v) => v.email === "aarav.vol@ljku.edu.in")?.volunteerRole, "Stage Lead");
+    } finally {
+      if (prevLocalDemo !== undefined) process.env.LOCAL_DEMO_DB = prevLocalDemo;
+      else delete process.env.LOCAL_DEMO_DB;
+      if (prevPath !== undefined) process.env.LOCAL_DB_PATH = prevPath;
+      else delete process.env.LOCAL_DB_PATH;
+      if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+      if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+      if (prevPubKey !== undefined) process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = prevPubKey;
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     }
   });
 });
