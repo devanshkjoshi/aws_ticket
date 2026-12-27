@@ -18,7 +18,7 @@
     "canvas-confetti": "^1.9.4",
     "exceljs": "^4.4.0",
     "html5-qrcode": "^2.3.8",
-    "lucide-react": "latest",
+    "lucide-react": "^0.468.0",
     "next": "latest",
     "nodemailer": "^6.9.16",
     "opentype.js": "^2.0.0",

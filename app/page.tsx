@@ -1,6 +1,5 @@
 import React from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   Calendar,
   Clock,
@@ -37,114 +36,77 @@ export default async function HomePage() {
 
       <main className="flex-1 w-full">
         {/* ============================================================= */}
-        {/* 1. SQUID INK HERO BAND                                        */}
+        {/* 1. HERO (Template A - Clarity)                                */}
         {/* ============================================================= */}
-        <section className="aws-hero-band text-white border-b border-slate-800">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-7 text-left space-y-5">
-                <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-amber-300">
-                  <span className="w-2 h-2 rounded-full bg-[#FF9900]" />
-                  <span>AWS Student Builder Group · LJIET Chapter</span>
-                </div>
-
-                <h1 className="text-3xl sm:text-5xl font-black font-display tracking-tight text-white leading-[1.1]">
-                  {config.eventName}
-                </h1>
-
-                <p className="text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-                  LJIET&apos;s AWS student community. Explore upcoming AWS keynotes, hands-on workshops, certification study jams, and GameDay challenges — all in one place.
-                </p>
-
-                {featuredEvent && (
-                  <div className="p-3.5 rounded-card bg-white/5 border border-white/10 max-w-xl">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#FF9900] block">
-                      Next Featured Event · {featuredEvent.formattedDate.short}
-                    </span>
-                    <div className="flex items-center justify-between gap-3 mt-1">
-                      <span className="text-sm font-bold text-white truncate">
-                        {featuredEvent.title}
-                      </span>
-                      <span className="text-xs font-bold text-emerald-300 shrink-0">
-                        {featuredEvent.lowestPrice === 0 ? "Free RSVP" : `From ₹${featuredEvent.lowestPrice}`}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button
-                    href={featuredEvent ? `/booking?event=${encodeURIComponent(featuredEvent.slug)}` : "/booking"}
-                    size="md"
-                    pill={false}
-                    withArrow={true}
-                    className="font-bold"
-                  >
-                    Register for Featured Event
-                  </Button>
-
-                  <a
-                    href="#events-catalog"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-button bg-white text-[#16191F] font-semibold text-sm hover:bg-slate-100 transition-colors"
-                  >
-                    <span>Browse All {events.length} Events</span>
-                  </a>
-
-                  <Link
-                    href="/rules"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-button bg-white/5 border border-white/20 text-white font-semibold text-sm hover:bg-white/10 transition-colors"
-                  >
-                    <span>Event Rules</span>
-                  </Link>
-                </div>
-
-                <div className="inline-flex items-center gap-2 text-xs text-slate-300">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>Instant QR Pass · Multi-Event Registration · Official LJIET AWS Chapter</span>
-                </div>
+        <section className="border-b border-border-subtle bg-bg-primary">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16 grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
+            <div className="space-y-6">
+              <span className="text-sm font-semibold text-[#B45309]">AWS Student Builder Group · LJIET Chapter</span>
+              <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.08] text-content-primary">
+                Learn AWS by building it.
+              </h1>
+              <p className="text-base sm:text-lg leading-relaxed text-content-secondary max-w-xl">
+                LJIET&apos;s AWS student community. Explore upcoming AWS keynotes, hands-on workshops, certification study jams, and GameDay challenges — all in one place.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  href={featuredEvent ? `/booking?event=${encodeURIComponent(featuredEvent.slug)}` : "/booking"}
+                  size="lg"
+                  pill={false}
+                  withArrow={true}
+                >
+                  Register now
+                </Button>
+                <Button href="#events-catalog" size="lg" pill={false} variant="secondary">
+                  Browse all {events.length} events
+                </Button>
+                <Link href="/rules" className="px-2 py-3 text-sm font-semibold text-accent-secondary hover:underline">
+                  Event Rules
+                </Link>
               </div>
-
-              <div className="lg:col-span-5 flex flex-col items-center lg:items-end gap-5">
-                <div className="relative w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden border-2 border-white/20 shadow-[0_0_45px_rgba(255,153,0,0.22)] bg-black">
-                  <Image
-                    src="/assets/aws-sbg-logo.png"
-                    alt="AWS Student Builder Group — LJIET Ahmedabad"
-                    fill
-                    sizes="(max-width: 640px) 176px, 208px"
-                    priority
-                    className="object-cover"
-                  />
-                </div>
-
-                <Countdown
-                  targetDate={featuredEvent?.countdownTarget || config.countdownTarget}
-                  variant="dark"
-                />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-4">
+                {[
+                  { value: "700+", label: "Community Members" },
+                  { value: "100+", label: "Student Builders" },
+                  { value: String(events.length), label: "Live AWS Events" },
+                  {
+                    value: featuredEvent?.formattedDate.dayMonth || config.formattedDate.dayMonth,
+                    label: `Next Event · ${featuredEvent?.venueLocation || config.venueLocation}`,
+                  },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <div className="text-2xl font-extrabold text-content-primary">{item.value}</div>
+                    <div className="text-xs text-content-muted mt-0.5">{item.label}</div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="mt-10 pt-8 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-6 text-left">
-              <div>
-                <div className="text-2xl sm:text-3xl font-black font-display text-white">700+</div>
-                <div className="text-xs text-slate-400 mt-0.5">Community Members</div>
-              </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black font-display text-white">100+</div>
-                <div className="text-xs text-slate-400 mt-0.5">Student Builders</div>
-              </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black font-display text-white">
-                  {events.length}
-                </div>
-                <div className="text-xs text-slate-400 mt-0.5">Live AWS Events</div>
-              </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black font-display text-white">
-                  {featuredEvent?.formattedDate.dayMonth || config.formattedDate.dayMonth}
-                </div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  Next Event · {featuredEvent?.venueLocation || config.venueLocation}
-                </div>
+            <div className="rounded-card-lg border border-border-subtle bg-bg-secondary p-6 sm:p-8 space-y-5">
+              <span className="text-sm font-semibold text-[#B45309] block">
+                Next event{featuredEvent ? ` · ${featuredEvent.formattedDate.short}` : ""}
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-bold text-content-primary leading-tight">
+                {featuredEvent?.title || config.eventName}
+              </h2>
+              {featuredEvent && (
+                <p className="text-sm text-content-secondary">
+                  {featuredEvent.venueLocation} ·{" "}
+                  {featuredEvent.lowestPrice === 0 ? "Free RSVP" : `From ₹${featuredEvent.lowestPrice}`}
+                </p>
+              )}
+              <Countdown targetDate={featuredEvent?.countdownTarget || config.countdownTarget} />
+              <Button
+                href={featuredEvent ? `/booking?event=${encodeURIComponent(featuredEvent.slug)}` : "/booking"}
+                size="lg"
+                pill={false}
+                className="w-full"
+              >
+                Reserve my seat
+              </Button>
+              <div className="flex items-center gap-2 text-xs text-content-muted">
+                <ShieldCheck className="w-4 h-4 text-semantic-success" />
+                <span>Instant QR Pass · Multi-Event Registration · Official LJIET AWS Chapter</span>
               </div>
             </div>
           </div>

@@ -267,7 +267,7 @@ export default function AdminScannerPage() {
   }, []);
 
   return (
-    <div className="p-4 sm:p-6 max-w-md mx-auto w-full flex flex-col min-h-[85vh] justify-between">
+    <div className="p-4 sm:p-6 max-w-md lg:max-w-4xl mx-auto w-full flex flex-col">
       <div>
         {/* Header (Screen 13) */}
         <div className="flex items-center justify-between mb-4">
@@ -322,20 +322,21 @@ export default function AdminScannerPage() {
           </div>
         )}
 
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-x-6 lg:items-start lg:content-start">
         {/* Active Gate Event Selector (Strict Event-Wise Mode) */}
-        <div className="mb-3 bg-white border border-border-default rounded-input p-2.5">
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-content-muted">
+        <div className="bg-white border border-border-default rounded-input p-3 lg:col-start-1">
+          <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-content-muted">
               Active Gate Event (Strict Event Verification)
             </label>
-            <span className="text-[10px] font-bold text-semantic-warning">
+            <span className="text-xs font-bold text-semantic-warning">
               Other events rejected
             </span>
           </div>
           <select
             value={activeEventId}
             onChange={(e) => setActiveEventId(e.target.value)}
-            className="w-full bg-bg-elevated border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs font-semibold text-content-primary focus:outline-none focus:border-accent-primary"
+            className="w-full bg-bg-elevated border border-border-subtle rounded-lg px-3 py-2.5 min-h-[44px] text-base font-semibold text-content-primary focus:outline-none focus:border-accent-primary"
           >
             {eventsList.length === 0 && (
               <option value="">Loading events...</option>
@@ -348,9 +349,24 @@ export default function AdminScannerPage() {
           </select>
         </div>
 
+        {/* Camera Viewport with Corner Brackets */}
+        <div className="relative lg:col-start-2 lg:row-start-1 lg:row-span-3">
+          {isVerifying && (
+            <div className="absolute inset-0 z-20 bg-black/70 backdrop-blur-sm rounded-card-lg flex flex-col items-center justify-center text-center p-4">
+              <Loader2 className="w-8 h-8 animate-spin text-accent-primary mb-2" />
+              <p className="text-xs font-semibold text-content-primary">Verifying Pass...</p>
+            </div>
+          )}
+
+          <CameraScanner
+            onScanSuccess={handleScan}
+            isProcessing={isVerifying || Boolean(scanResult) || !activeEventId}
+          />
+        </div>
+
         {/* Clean Scan Automation Rules Bar (1-Tap Desk Presets + Toggles) */}
-        <div className="mb-3 space-y-2">
-          <div className="grid grid-cols-4 gap-1.5">
+        <div className="space-y-3 lg:col-start-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { label: "Entry Only", goodies: false, food: false },
               { label: "+ Goodies", goodies: true, food: false },
@@ -363,7 +379,7 @@ export default function AdminScannerPage() {
                   key={preset.label}
                   type="button"
                   onClick={() => applyDeskPreset(preset.goodies, preset.food)}
-                  className={`py-1.5 px-2 rounded-lg border text-[10px] font-bold transition-colors ${
+                  className={`min-h-[44px] px-2 rounded-lg border text-sm font-bold transition-colors ${
                     active
                       ? "bg-accent-primary border-accent-primary text-[#16191F]"
                       : "bg-white border-border-default text-content-secondary hover:border-accent-primary"
@@ -375,16 +391,17 @@ export default function AdminScannerPage() {
             })}
           </div>
 
-          <div className="bg-white border border-border-default rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="bg-white border border-border-default rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-bold text-emerald-700 inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
               Entry: Auto
             </span>
 
-            <div className="flex items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 font-semibold text-content-secondary cursor-pointer">
+            <div className="flex items-center gap-4">
+              <label className="inline-flex items-center gap-2 min-h-[40px] font-semibold text-content-secondary cursor-pointer">
                 <input
                   type="checkbox"
+                  className="w-5 h-5"
                   checked={autoGoodies}
                   onChange={(e) => {
                     const v = e.target.checked;
@@ -397,9 +414,10 @@ export default function AdminScannerPage() {
                 <span>Auto Goodies</span>
               </label>
 
-              <label className="inline-flex items-center gap-1.5 font-semibold text-content-secondary cursor-pointer">
+              <label className="inline-flex items-center gap-2 min-h-[40px] font-semibold text-content-secondary cursor-pointer">
                 <input
                   type="checkbox"
+                  className="w-5 h-5"
                   checked={autoFood}
                   onChange={(e) => {
                     const v = e.target.checked;
@@ -424,7 +442,7 @@ export default function AdminScannerPage() {
                   localStorage.setItem("aws_scanner_auto_next", String(next));
                 } catch {}
               }}
-              className={`flex-1 py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`flex-1 min-h-[46px] py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
                 autoNext
                   ? "bg-emerald-50 border-emerald-300 text-emerald-800"
                   : "bg-white border-border-default text-content-secondary"
@@ -443,7 +461,7 @@ export default function AdminScannerPage() {
                   localStorage.setItem("aws_scanner_sound", String(next));
                 } catch {}
               }}
-              className={`p-2.5 rounded-xl border text-xs ${
+              className={`min-h-[46px] min-w-[46px] flex items-center justify-center rounded-xl border text-xs ${
                 soundOn
                   ? "bg-white border-border-default text-content-primary"
                   : "bg-bg-elevated border-border-subtle text-content-muted"
@@ -455,20 +473,6 @@ export default function AdminScannerPage() {
             </button>
           </div>
         </div>
-
-        {/* Camera Viewport with Corner Brackets */}
-        <div className="mt-2 relative">
-          {isVerifying && (
-            <div className="absolute inset-0 z-20 bg-black/70 backdrop-blur-sm rounded-card-lg flex flex-col items-center justify-center text-center p-4">
-              <Loader2 className="w-8 h-8 animate-spin text-accent-primary mb-2" />
-              <p className="text-xs font-semibold text-content-primary">Verifying Pass...</p>
-            </div>
-          )}
-
-          <CameraScanner
-            onScanSuccess={handleScan}
-            isProcessing={isVerifying || Boolean(scanResult)}
-          />
         </div>
       </div>
 

@@ -99,7 +99,7 @@ export default function AdminDashboardPage() {
             Event Ticket &amp; QR Control Center
           </h1>
           <p className="text-xs text-content-muted mt-0.5">
-            Excel Import &rarr; Admin Confirm &amp; Send Mail &rarr; Auto QR Ticket &rarr; Scan Entry, Food &amp; Goodies
+            Manage registrations, email passes, and live gate check-ins.
           </p>
         </div>
 
@@ -140,40 +140,23 @@ export default function AdminDashboardPage() {
           </button>
         </div>
       </div>
-
-      {/* Simple 4-Step Workflow Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <Link
-          href="/admin/csv-import"
-          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-accent-secondary">Step 1</span>
-          <span className="text-sm font-black text-content-primary">Import Excel / CSV</span>
-          <span className="text-[11px] text-content-muted">Upload attendee list (.xlsx or .csv)</span>
+      {/* Compact 4-Step Quick Links */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <Link href="/admin/csv-import" className="bg-white border border-border-subtle hover:border-accent-primary rounded-xl px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="w-6 h-6 rounded-full bg-blue-50 text-accent-secondary text-[11px] font-black flex items-center justify-center shrink-0">1</span>
+          <span className="text-xs font-bold text-content-primary truncate">Import Excel / CSV</span>
         </Link>
-        <Link
-          href="/admin/pending-verification"
-          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Step 2 (Admin Only)</span>
-          <span className="text-sm font-black text-content-primary">Confirm &amp; Send Mail</span>
-          <span className="text-[11px] text-content-muted">Approve tickets, auto-generate QR &amp; send email</span>
+        <Link href="/admin/pending-verification" className="bg-white border border-border-subtle hover:border-accent-primary rounded-xl px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="w-6 h-6 rounded-full bg-amber-50 text-amber-700 text-[11px] font-black flex items-center justify-center shrink-0">2</span>
+          <span className="text-xs font-bold text-content-primary truncate">Confirm &amp; Send Mail</span>
         </Link>
-        <Link
-          href="/admin/email-templates"
-          className="bg-white border border-border-subtle hover:border-accent-primary rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Step 3 (Admin Only)</span>
-          <span className="text-sm font-black text-content-primary">Edit Email Theme</span>
-          <span className="text-[11px] text-content-muted">Customize colors, header &amp; mail content</span>
+        <Link href="/admin/email-templates" className="bg-white border border-border-subtle hover:border-accent-primary rounded-xl px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="w-6 h-6 rounded-full bg-purple-50 text-purple-700 text-[11px] font-black flex items-center justify-center shrink-0">3</span>
+          <span className="text-xs font-bold text-content-primary truncate">Email Theme</span>
         </Link>
-        <Link
-          href="/admin/scanner"
-          className="bg-white border border-border-subtle hover:border-emerald-500 rounded-card p-4 transition-colors flex flex-col justify-between gap-1"
-        >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Step 4</span>
-          <span className="text-sm font-black text-content-primary">Scan QR at Gate</span>
-          <span className="text-[11px] text-content-muted">Mark Entry, Food &amp; Goodies done</span>
+        <Link href="/admin/scanner" className="bg-white border border-border-subtle hover:border-emerald-500 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-black flex items-center justify-center shrink-0">4</span>
+          <span className="text-xs font-bold text-content-primary truncate">Scan QR at Gate</span>
         </Link>
       </div>
 
