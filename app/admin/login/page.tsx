@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { User, Lock, Eye, EyeOff, AlertCircle, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/common/Button";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 function LoginForm() {
   const router = useRouter();
@@ -56,7 +57,7 @@ function LoginForm() {
   };
 
   return (
-    <div className="w-full max-w-sm bg-bg-surface border border-border-default rounded-card-lg p-6 sm:p-8 shadow-elevated text-center">
+    <div className="w-full max-w-sm bg-bg-surface/90 backdrop-blur-xl border border-border-subtle rounded-[24px] p-6 sm:p-8 shadow-elevated text-center relative overflow-hidden">
       {/* Glowing Official Logo */}
       <div className="relative w-24 h-24 mx-auto mb-3 select-none rounded-full overflow-hidden border border-border-default bg-black shadow-glow">
         <Image
@@ -163,7 +164,10 @@ function LoginForm() {
 
 export default function AdminLoginPage() {
   return (
-    <div className="cosmic-bg min-h-screen flex flex-col items-center justify-center p-4">
+    <div className="cosmic-bg min-h-screen flex flex-col items-center justify-center p-4 relative">
+      <div className="fixed top-4 right-4 z-50">
+        <ThemeToggle />
+      </div>
       <Suspense fallback={<div className="text-xs text-content-muted">Loading organizer portal...</div>}>
         <LoginForm />
       </Suspense>

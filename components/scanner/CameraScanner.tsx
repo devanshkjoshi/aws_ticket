@@ -158,7 +158,7 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
         ) {
           return;
         }
-        setCameraError("Camera access denied or unavailable. You can upload a QR image or enter code manually.");
+        setCameraError("Camera blocked or unavailable. Allow camera access in your browser and reload, or use Upload Image or the code box below.");
       });
 
     return () => {
@@ -214,14 +214,18 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !scannerRef.current) return;
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
 
     try {
-      const decodedText = await scannerRef.current.scanFile(file, true);
+      // Separate reader: the live camera instance refuses file scans while it is running
+      const decodedText = await new Html5Qrcode("reader-file").scanFile(file, false);
       onScanSuccess(decodedText);
     } catch {
       alert("No valid QR code detected in the selected image.");
+    } finally {
+      input.value = ""; // allow picking the same image again
     }
   };
 
@@ -257,26 +261,18 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
         {cameraError && (
           <div className="absolute inset-0 bg-bg-surface/95 p-6 flex flex-col items-center justify-center text-center">
             <AlertCircle className="w-10 h-10 text-semantic-warning mb-3" />
-            <p className="text-xs text-content-secondary mb-4">{cameraError}</p>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => fileInputRef.current?.click()}
-              icon={<Upload className="w-4 h-4" />}
-            >
-              Upload QR Image
-            </Button>
+            <p className="text-sm text-content-secondary">{cameraError}</p>
           </div>
         )}
       </div>
 
       {/* Helper text */}
-      <p className="text-xs text-content-muted mt-4 font-medium text-center">
+      <p className="text-sm text-content-muted mt-3 font-medium text-center">
         Scan the student&apos;s pass QR code
       </p>
 
       {/* Action Controls */}
-      <div className="flex items-center gap-3 mt-4 w-full justify-center">
+      <div className="flex items-center gap-3 mt-3 w-full justify-center">
         {hasTorch && (
           <Button
             variant="secondary"
@@ -290,7 +286,8 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
 
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
+          className="flex-1"
           onClick={() => fileInputRef.current?.click()}
           icon={<Upload className="w-4 h-4" />}
         >
@@ -306,16 +303,18 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({
         className="hidden"
       />
 
+      <div id="reader-file" className="hidden" />
+
       {/* Manual Code Entry Fallback */}
-      <form onSubmit={handleManualSubmit} className="mt-6 w-full flex gap-2">
+      <form onSubmit={handleManualSubmit} className="mt-3 w-full flex gap-2">
         <input
           type="text"
           value={manualCode}
           onChange={(e) => setManualCode(e.target.value)}
           placeholder="Or enter Pass ID / Token"
-          className="flex-1 bg-bg-surface border border-border-default rounded-input px-3.5 py-2.5 text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent-primary"
+          className="flex-1 min-w-0 min-h-[46px] bg-bg-surface border border-border-default rounded-input px-3.5 py-2.5 text-base text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent-primary"
         />
-        <Button size="sm" type="submit" pill={false}>
+        <Button size="md" type="submit" pill={false}>
           Verify
         </Button>
       </form>

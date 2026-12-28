@@ -105,7 +105,7 @@ export const AwsPassTicket: React.FC<AwsPassTicketProps> = ({
   const displayTxnId = txnId || `AWS-${passCode}`;
 
   return (
-    <div className="w-full max-w-[440px] mx-auto rounded-2xl bg-[#EEF2F6] p-3.5 sm:p-5 shadow-inner">
+    <div className="keep-light w-full max-w-[440px] mx-auto rounded-2xl bg-[#EEF2F6] p-3.5 sm:p-5 shadow-inner">
       {/* ================================================================= */}
       {/* CARD 1: MAIN TICKET CARD (Scalloped vertical AllEvents layout)    */}
       {/* ================================================================= */}

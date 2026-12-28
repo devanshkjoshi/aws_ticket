@@ -20,6 +20,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { Logo } from "../common/Logo";
+import { ThemeToggle } from "../common/ThemeToggle";
 import { getCachedAdminIdentity, clearCachedAdminIdentity } from "@/lib/admin/client-auth-cache";
 
 interface SubItem {
@@ -125,12 +126,12 @@ export const AdminSidebar: React.FC = () => {
   const portalHome = role === "scanner" ? "/admin/scanner" : "/admin";
 
   return (
-    <aside className="hidden lg:flex flex-col w-64 h-screen sticky top-0 bg-bg-secondary border-r border-border-default p-4 justify-between overflow-y-auto shrink-0">
+    <aside className="hidden lg:flex flex-col w-64 h-screen sticky top-0 theme-navy border-r border-border-default p-4 justify-between overflow-y-auto shrink-0">
       <div>
         <div className="pb-4 px-2 border-b border-border-subtle">
           <Logo size="sm" showWordmark={true} href={portalHome} />
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-accent-primary/20 text-[#B45309] text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-block px-2.5 py-0.5 rounded-full bg-accent-primary/20 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
               {portalBadge}
             </span>
             {username && (
@@ -154,7 +155,7 @@ export const AdminSidebar: React.FC = () => {
                   onClick={() => setOpenMenuId(null)}
                   className={`flex items-center gap-2.5 px-3 py-2.5 rounded-input text-xs font-bold transition-all ${
                     isActive
-                      ? "bg-accent-primary-soft text-[#B45309] border border-accent-primary/30 shadow-sm"
+                      ? "bg-accent-primary-soft text-amber-300 border border-accent-primary/30 shadow-sm"
                       : "text-content-secondary hover:text-content-primary hover:bg-bg-elevated"
                   }`}
                 >
@@ -174,7 +175,7 @@ export const AdminSidebar: React.FC = () => {
                   onClick={() => toggleMenu(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-input text-xs font-bold transition-all ${
                     hasActiveChild
-                      ? "text-[#B45309] bg-accent-primary-soft/60"
+                      ? "text-amber-300 bg-accent-primary-soft/60"
                       : "text-content-secondary hover:text-content-primary hover:bg-bg-elevated"
                   }`}
                 >
@@ -199,7 +200,7 @@ export const AdminSidebar: React.FC = () => {
                           href={sub.href}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                             subActive
-                              ? "bg-accent-primary-soft text-[#B45309] font-bold"
+                              ? "bg-accent-primary-soft text-amber-300 font-bold"
                               : "text-content-secondary hover:text-content-primary hover:bg-bg-elevated"
                           }`}
                         >
@@ -216,6 +217,7 @@ export const AdminSidebar: React.FC = () => {
       </div>
 
       <div className="pt-4 mt-4 border-t border-border-subtle flex flex-col gap-1.5">
+        <ThemeToggle className="self-start" />
         <Link
           href="/"
           target="_blank"

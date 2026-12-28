@@ -7,6 +7,7 @@ import { Menu } from "lucide-react";
 import { Logo } from "./Logo";
 import { Button } from "./Button";
 import { MenuDrawer } from "./MenuDrawer";
+import { ThemeToggle } from "./ThemeToggle";
 
 export const Navbar: React.FC = () => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -49,15 +50,18 @@ export const Navbar: React.FC = () => {
 
           {/* Desktop CTA & Mobile Hamburger */}
           <div className="flex items-center gap-3">
-            <Button
-              href="/booking"
-              size="sm"
-              pill={false}
-              withArrow={false}
-              className="hidden sm:inline-flex font-bold"
-            >
-              Get AWS Pass
-            </Button>
+            <ThemeToggle />
+            <span className="hidden sm:inline-flex">
+              <Button
+                href="/booking"
+                size="sm"
+                pill={false}
+                withArrow={false}
+                className="font-bold whitespace-nowrap"
+              >
+                Get AWS Pass
+              </Button>
+            </span>
 
             <button
               onClick={() => setIsDrawerOpen(true)}

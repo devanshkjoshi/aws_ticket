@@ -1,3 +1,5 @@
+﻿"use client";
+
 import React from "react";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
@@ -33,9 +35,9 @@ export const Button: React.FC<ButtonProps> = ({
 
   const variantClasses = {
     primary:
-      "bg-accent-primary text-[#16191F] font-bold shadow-glow hover:bg-accent-primary-hover active:scale-[0.98] transition-all duration-200 border-none",
+      "bg-aws-gradient text-[#16191F] font-bold shadow-glow hover:bg-aws-gradient-hover active:scale-[0.98] transition-all duration-200 border-none",
     secondary:
-      "bg-white text-content-primary border border-border-default hover:bg-bg-elevated hover:border-content-muted/40 transition-all duration-200 shadow-subtle",
+      "bg-bg-surface text-content-primary border border-border-default hover:bg-bg-elevated hover:border-content-muted/40 transition-all duration-200 shadow-subtle",
     outline:
       "bg-transparent text-content-primary border border-border-default hover:bg-accent-primary-soft hover:border-accent-primary transition-all duration-200",
     danger:
